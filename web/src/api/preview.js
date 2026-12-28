@@ -1,0 +1,74 @@
+// Runs the whole site inside one browser, with no server and no money. Used only for the shareable preview.
+import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, publicPaper, sectionWindows, withExamRules } from '../../../shared/engine.js';
+
+const KEY = 'tayyari-preview-1';
+const fresh = () => ({ user: null, owned: [], schedules: {}, attempts: [] });
+let mem = fresh();
+try { mem = { ...mem, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
+let content;
+async function load() {
+  if (!content) content = fetch('./content.json').then((r) => { if (!r.ok) throw new Error('The preview content did not load. Please reload.'); return r.json(); }).catch((e) => { content = null; throw e; });
+  return content;
+}
+const find = async (id) => { const c = await load(), m = c.mocks.find((x) => x.id === id); if (!m) throw new Error('This mock is not available.'); return withExamRules(m, c.exams.find((e) => e.id === m.exam_id)); };
+const attempt = (id) => { const a = mem.attempts.find((x) => x.id === id); if (!a) throw new Error('Attempt not found.'); return a; };
+const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times); Object.assign(a, { submitted: Math.min(now, a.ends), score: r.score, max: r.max }); keep(); };
+
+export const api = {
+  preview: true,
+  async catalogue() {
+    const c = await load();
+    const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
+    return { payments: 'test', exams: c.exams, mocks: mocks.map((m) => ({
+      id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: !!m.free, sample: !!m.sample,
+      questions: allQuestions(m).length, marks: allQuestions(m).reduce((n, q) => n + q.marks, 0),
+      price: m.free ? 0 : c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null })) };
+  },
+  async me() {
+    for (const a of mem.attempts) if (!a.submitted && a.ends < Date.now()) { try { finish(a, await find(a.mock_id), a.ends); } catch {} }
+    return { user: mem.user, owned: mem.owned, schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
+  },
+  async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', mobile: String(mobile) }; keep(); },
+  async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
+  async logout() { mem.user = null; keep(); },
+  async buy(mocks, { confirmTest, amount }) {
+    if (!(await confirmTest(amount))) return false;
+    mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
+    return true;
+  },
+  async schedule(mock, at) { if (at === null) delete mem.schedules[mock]; else mem.schedules[mock] = at; keep(); },
+  async cover(id) {
+    const m = await find(id), p = publicPaper(m);
+    return { ...p, resume: mem.attempts.some((a) => a.mock_id === id && !a.submitted && a.ends > Date.now()), sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) };
+  },
+  async start(id) {
+    const m = await find(id), now = Date.now();
+    let a = mem.attempts.find((x) => x.mock_id === id && !x.submitted);
+    if (a && a.ends <= now) { finish(a, m, a.ends); a = null; }
+    if (!a) {
+      a = { id: `p${now}`, mock_id: id, started: now, ends: now + attemptLength(m), submitted: null, state: cleanState(m), first: !mem.attempts.some((x) => x.mock_id === id) };
+      mem.attempts.push(a); delete mem.schedules[id]; keep();
+    }
+    return { id: a.id, started: a.started, ends: a.ends, now, state: cleanState(m, a.state), windows: sectionWindows(m), paper: publicPaper(m) };
+  },
+  async save(id, state) { const a = attempt(id); if (a.submitted) return { closed: true }; a.state = cleanState(await find(a.mock_id), state); keep(); return { ok: true, now: Date.now() }; },
+  async submit(id, state) { const a = attempt(id), m = await find(a.mock_id); if (!a.submitted) { a.state = cleanState(m, state); finish(a, m, Date.now()); } return { id }; },
+  async result(id) { const a = attempt(id); return buildResult(await find(a.mock_id), a, { standing: null }); },
+  async mistakes() {
+    const seen = new Set(), items = [];
+    for (const a of mem.attempts.filter((x) => x.submitted).sort((x, y) => y.submitted - x.submitted)) {
+      const m = await find(a.mock_id).catch(() => null);
+      if (!m) continue;
+      const st = new Map(mark(m, a.state.answers).questions.map((q) => [q.id, q.status]));
+      for (const q of allQuestions(m)) {
+        if (seen.has(q.id) || !['right', 'wrong'].includes(st.get(q.id))) continue;
+        seen.add(q.id);
+        const s = m.sections[q.sectionIndex];
+        if (st.get(q.id) === 'wrong') items.push({ mock_id: m.id, exam_id: m.exam_id, section: s.name, your: a.state.answers[q.id], question: q, group: (s.groups || []).find((g) => g.id === q.group_id) || null });
+      }
+    }
+    return { items };
+  },
+  async report() {},
+};

@@ -1,0 +1,5 @@
+{ "schema_version": 1, "exams": [
+ { "id":"sbi-clerk-pre","category":"banking","name":"SBI Clerk Prelims","price_inr":20,"languages":["en","hi"],"status":"live","duration_min":60,"total_marks":100,"options_per_question":5,"section_mode":"locked",
+   "sections":[{"id":"eng","name":"English Language","questions":30,"marks_per_q":1,"negative":0.25,"duration_min":20},{"id":"num","name":"Numerical Ability","questions":35,"marks_per_q":1,"negative":0.25,"duration_min":20},{"id":"rea","name":"Reasoning Ability","questions":35,"marks_per_q":1,"negative":0.25,"duration_min":20}],
+   "weightage":[{"section":"num","topic":"Number Series","min":5,"max":5},{"section":"num","topic":"Data Interpretation","min":5,"max":10}],"sources":[] }
+] }

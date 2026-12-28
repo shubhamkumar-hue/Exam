@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export function openDb(file) {
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, mobile TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mocks TEXT NOT NULL, amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'created', provider TEXT NOT NULL, provider_order TEXT UNIQUE, payment TEXT,
+      created INTEGER NOT NULL, paid INTEGER);
+    CREATE TABLE IF NOT EXISTS entitlements (
+      user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, order_id TEXT, created INTEGER NOT NULL,
+      PRIMARY KEY (user_id, mock_id));
+    CREATE TABLE IF NOT EXISTS schedules (
+      user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, mock_id));
+    CREATE TABLE IF NOT EXISTS attempts (
+      id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, started INTEGER NOT NULL,
+      ends INTEGER NOT NULL, submitted INTEGER, state TEXT NOT NULL DEFAULT '{}', score REAL, max REAL,
+      first INTEGER NOT NULL DEFAULT 0, ranked INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS attempts_user ON attempts(user_id, mock_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS attempts_open ON attempts(user_id, mock_id) WHERE submitted IS NULL;
+    CREATE INDEX IF NOT EXISTS attempts_rank ON attempts(mock_id, ranked, score);
+    CREATE TABLE IF NOT EXISTS reports (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, question_id TEXT NOT NULL,
+      reason TEXT NOT NULL, created INTEGER NOT NULL, closed INTEGER);
+  `);
+  const cache = new Map();
+  const q = (sql) => cache.get(sql) || (cache.set(sql, db.prepare(sql)), cache.get(sql));
+  return {
+    get: (sql, ...a) => q(sql).get(...a),
+    all: (sql, ...a) => q(sql).all(...a),
+    run: (sql, ...a) => q(sql).run(...a),
+    tx(fn) { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } },
+    close: () => db.close(),
+  };
+}

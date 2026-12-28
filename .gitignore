@@ -1,0 +1,9 @@
+node_modules
+dist
+preview-dist
+data
+.env
+content
+*.db
+*.db-*
+.env.*

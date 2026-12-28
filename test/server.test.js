@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import { createApp } from '../server/app.js';
+import { contentStore } from '../server/content.js';
+import { openDb } from '../server/db.js';
+
+const root = path.resolve(import.meta.dirname, '..');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'content-'));
+fs.mkdirSync(path.join(dir, 'mocks'));
+fs.copyFileSync(path.join(root, 'fixtures/exams.json'), path.join(dir, 'exams.json'));
+const free = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/mocks/sample-bank-01.json')));
+fs.writeFileSync(path.join(dir, 'mocks/free.json'), JSON.stringify(free));
+fs.writeFileSync(path.join(dir, 'mocks/paid.json'), JSON.stringify({ ...free, id: 'paid-01', free: false }));
+fs.writeFileSync(path.join(dir, 'mocks/broken.json'), '{');
+
+const razorpay = { keyId: 'k', keySecret: 'secret', webhookSecret: 'hook' };
+async function site(provider) {
+  const db = openDb(':memory:');
+  const app = createApp({ db, content: contentStore(dir), provider, config: { root, production: false, razorpay, adminMobiles: ['9000000001'] } });
+  const server = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const client = () => {
+    let cookie = '';
+    return async (method, url, body, headers = {}) => {
+      const r = await fetch(base + url, { method, headers: { 'x-app': '1', 'content-type': 'application/json', cookie, ...headers }, body: typeof body === 'string' ? body : body && JSON.stringify(body) });
+      const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0];
+      return { status: r.status, body: await r.json().catch(() => null) };
+    };
+  };
+  return { db, client, close: () => { server.close(); server.closeAllConnections(); } };
+}
+const join = (c, mobile = '9876543210') => c('POST', '/api/register', { name: 'Asha', mobile, password: 'long-enough' });
+
+test('buy, sit and mark a paper', async (t) => {
+  const s = await site('test'); t.after(s.close);
+  const c = s.client();
+  const cat = await c('GET', '/api/catalogue');
+  assert.equal(cat.body.mocks.length, 2);
+  assert.equal((await c('POST', '/api/attempts', { mock: 'paid-01' })).status, 401);
+  assert.equal((await join(c)).status, 200);
+  assert.equal((await c('POST', '/api/attempts', { mock: 'paid-01' })).status, 403);
+  const o = await c('POST', '/api/orders', { mocks: ['paid-01'] });
+  assert.equal(o.body.amount, 2000);
+  assert.equal((await c('POST', `/api/orders/${o.body.id}/confirm`)).status, 200);
+  assert.equal((await c('POST', '/api/orders', { mocks: ['paid-01'] })).status, 409);
+  assert.equal((await c('PUT', '/api/schedules/paid-01', { at: Date.now() + 3600000 })).status, 200);
+  const a = await c('POST', '/api/attempts', { mock: 'paid-01' });
+  assert.ok(!JSON.stringify(a.body.paper).includes('explanation'));
+  assert.equal((await c('GET', `/api/attempts/${a.body.id}/result`)).status, 409);
+  await c('PUT', `/api/attempts/${a.body.id}`, { answers: { 'sb1-1': 1 } });
+  assert.deepEqual((await c('POST', '/api/attempts', { mock: 'paid-01' })).body.state.answers, { 'sb1-1': 1 });
+  await c('POST', `/api/attempts/${a.body.id}/submit`, { answers: { 'sb1-1': 1, 'sb1-2': 0 } });
+  await c('POST', `/api/attempts/${a.body.id}/submit`, { answers: { 'sb1-1': 1, 'sb1-2': 2 } });
+  const r = await c('GET', `/api/attempts/${a.body.id}/result`);
+  assert.equal(r.body.marks.score, 0.75);
+  assert.equal((await c('GET', '/api/mistakes')).body.items.length, 1);
+  const other = s.client(); await join(other, '9876543211');
+  assert.equal((await other('GET', `/api/attempts/${a.body.id}/result`)).status, 404);
+  assert.equal((await other('GET', '/api/admin')).status, 404);
+});
+
+test('a paper never handed in is marked from the last saved answers', async (t) => {
+  const s = await site('test'); t.after(s.close);
+  const c = s.client(); await join(c);
+  const a = await c('POST', '/api/attempts', { mock: 'sample-bank-01' });
+  await c('PUT', `/api/attempts/${a.body.id}`, { answers: { 'sb1-1': 1 } });
+  s.db.run('UPDATE attempts SET started = started - 7200000, ends = ends - 7200000');
+  const me = await c('GET', '/api/me');
+  assert.equal(me.body.attempts[0].score, 1);
+  assert.ok(me.body.attempts[0].submitted);
+});
+
+test('razorpay: only a valid signature unlocks the mock', async (t) => {
+  const s = await site('razorpay'); t.after(s.close);
+  const c = s.client(); await join(c);
+  s.db.run("INSERT INTO orders (id, user_id, mocks, amount, provider, provider_order, created) VALUES ('o1', 1, '[\"paid-01\"]', 2000, 'razorpay', 'order_x', 1)");
+  const sign = (text, key) => crypto.createHmac('sha256', key).update(text).digest('hex');
+  assert.equal((await c('POST', '/api/orders/o1/confirm', { payment: 'pay_1', signature: 'nope' })).status, 402);
+  assert.equal((await c('POST', '/api/orders/o1/confirm')).status, 402);
+  const hook = (amount) => JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_1', order_id: 'order_x', amount } } } });
+  assert.equal((await c('POST', '/api/webhooks/razorpay', hook(2000), { 'x-razorpay-signature': 'bad' })).status, 400);
+  await c('POST', '/api/webhooks/razorpay', hook(100), { 'x-razorpay-signature': sign(hook(100), 'hook') });
+  assert.deepEqual((await c('GET', '/api/me')).body.owned, []);
+  assert.equal((await c('POST', '/api/orders/o1/confirm', { payment: 'pay_1', signature: sign('order_x|pay_1', 'secret') })).status, 200);
+  await c('POST', '/api/webhooks/razorpay', hook(2000), { 'x-razorpay-signature': sign(hook(2000), 'hook') });
+  assert.deepEqual((await c('GET', '/api/me')).body.owned, ['paid-01']);
+});
+
+test('accounts: wrong password, repeat number, cross-site posts, try limit', async (t) => {
+  const s = await site(null); t.after(s.close);
+  const c = s.client();
+  assert.equal((await join(c, '12345')).status, 400);
+  await join(c, '+91 98765 43210');
+  assert.equal((await join(s.client())).status, 409);
+  assert.equal((await c('POST', '/api/logout', {}, { 'x-app': '' })).status, 403);
+  assert.equal((await c('POST', '/api/orders', { mocks: ['paid-01'] })).status, 503);
+  const x = s.client();
+  assert.equal((await x('POST', '/api/login', { mobile: '9876543210', password: 'long-enough' })).status, 200);
+  let last; for (let i = 0; i < 11; i++) last = await x('POST', '/api/login', { mobile: '9876543210', password: 'wrong' });
+  assert.equal(last.status, 429);
+});
+
+test('admin sees sales', async (t) => {
+  const s = await site('test'); t.after(s.close);
+  const c = s.client(); await join(c, '9000000001');
+  const o = await c('POST', '/api/orders', { mocks: ['paid-01'] });
+  await c('POST', `/api/orders/${o.body.id}/confirm`);
+  const a = (await c('GET', '/api/admin')).body;
+  assert.equal(a.revenue.all, 20); assert.equal(a.exams[0].exam, 'sbi-clerk-pre'); assert.equal(a.problems[0].file, 'broken.json');
+});
