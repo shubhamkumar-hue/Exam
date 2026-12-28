@@ -296,7 +296,7 @@ export function createApp({ db, content, config, provider }) {
   const dist = path.join(config.root, 'web', 'dist'), page = path.join(dist, 'index.html');
   app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }));
   app.use(express.static(dist, { index: false }));
-  app.use((req, res) => fs.existsSync(page) ? res.set('Cache-Control', 'no-cache').sendFile(page) : res.status(503).send('Run "npm run build" first.'));
+  app.use((req, res) => fs.existsSync(page) ? res.set('Cache-Control', 'no-cache').sendFile('index.html', { root: dist }) : res.status(503).send('Run "npm run build" first.'));
 
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);

@@ -4,19 +4,17 @@ Students buy a mock paper, book a slot, sit it in a full-screen exam window, and
 
 ## Run it
 
-Needs Node 22.13 or newer.
+Needs Node 22.13 or newer. The same commands work on Windows, Mac and Linux.
 
-```
-npm install
-npm run build
-CONTENT_DIR=/path/to/content TEST_PAYMENTS=1 npm start
-```
+1. Copy `.env.example` to a new file named `.env`. It holds the settings.
+2. `npm install`
+3. `npm run dev`, then open http://localhost:3000. Pages rebuild when you save a file: reload the browser to see the change.
 
-Then open http://localhost:3000. `npm test` runs the tests. `npm run check-content` lists papers that are not fit to go live.
+`npm run build` and then `npm start` run it without watching for changes. `npm test` runs the tests. `npm run check-content` lists papers that are not fit to go live.
 
-The mock papers are not in this repository, because they hold the answers. Keep them in a private folder on the server and point `CONTENT_DIR` at it. `fixtures/` has one small sample paper to try the site with: `CONTENT_DIR=fixtures`.
+The mock papers are not in this repository, because they hold the answers. Keep them in a private folder on the server and point `CONTENT_DIR` at it. `fixtures/` has one small sample paper to try the site with.
 
-## Settings (environment variables)
+## Settings (environment variables, or lines in `.env`)
 
 | Name | What it does |
 |---|---|

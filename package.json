@@ -7,12 +7,12 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "vite build web --watch & node --watch server/index.js",
+    "dev": "node scripts/dev.js",
     "build": "vite build web",
     "build:preview": "vite build web --mode preview",
-    "start": "node server/index.js",
+    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/index.js",
     "test": "node --test",
-    "check-content": "node server/check-content.js"
+    "check-content": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-content.js"
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^6.0.0",

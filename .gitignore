@@ -2,8 +2,16 @@ node_modules
 dist
 preview-dist
 data
+
+# Settings and keys
 .env
-content
+.env.*
+!.env.example
+
+# Paid papers and student data must never reach GitHub
+/content
+/exam-content
+/mocks
 *.db
 *.db-*
-.env.*
+*.zip
