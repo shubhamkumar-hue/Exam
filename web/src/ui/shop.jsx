@@ -1,9 +1,9 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { api } from '#api';
 import { brand } from '../brand.js';
 import { priceFor } from '../../../shared/engine.js';
 import { calendarLink, count, go, localInput, paperName, rupees, useApp, when } from '../lib.jsx';
-import { themeOf } from '../themes.js';
+import { BRAND_COLOR } from '../themes.js';
 import { AccountForm } from '../pages/account.jsx';
 import { Busy, Dialog } from './parts.jsx';
 
@@ -17,16 +17,12 @@ export function Shop({ step, mocks, set }) {
 
 function Pay({ mocks, close, next }) {
   const app = useApp();
-  const [err, setErr] = useState(''), [ask, setAsk] = useState(null);
-  const answer = useRef();
+  const [err, setErr] = useState(''), [upi, setUpi] = useState(null);
   const left = mocks.filter((m) => !app.owns(m));
   const { full, amount } = priceFor(left.map((m) => m.price));
   const exam = app.exam(mocks[0].exam_id);
-  const confirmTest = (sum) => new Promise((ok) => { answer.current = (v) => { setAsk(null); ok(v); }; setAsk(sum); });
+  if (upi) return <Upi order={upi} close={close} />;
   if (!left.length) return <Dialog title="You already own this" onClose={close}><button class="btn" onClick={next}>Choose a time</button></Dialog>;
-  if (ask !== null) return <Dialog key="ask" title="Test payment" onClose={() => answer.current(false)}>
-    <p>The site is in test mode, so no money moves. On the live site the UPI, card and net banking window opens here.</p>
-    <div class="row"><button class="btn" onClick={() => answer.current(true)}>Complete test payment of {rupees(ask)}</button><button class="btn ghost" onClick={() => answer.current(false)}>Cancel</button></div></Dialog>;
   return <Dialog key="pay" title={left.length > 1 ? `${left.length} mocks for ${exam?.name}` : 'Buy this mock'} onClose={close}>
     <ul class="bill">{left.map((m) => <li key={m.id}><span>{paperName(exam, m)}</span><span>{rupees(m.price)}</span></li>)}
       {amount < full && <li><span>Bundle saving</span><span>−{rupees(full - amount)}</span></li>}
@@ -36,11 +32,23 @@ function Pay({ mocks, close, next }) {
     <div class="row">{app.payments ? <Busy class="btn" run={async () => {
       setErr('');
       try {
-        const ok = await api.buy(left.map((m) => m.id), { user: app.me.user, title: exam?.name, color: themeOf(exam?.category).deep, brand: brand.name, confirmTest, amount });
-        if (ok) { await app.refresh(); next(); }
+        const ok = await api.buy(left.map((m) => m.id), { user: app.me.user, title: exam?.name, color: BRAND_COLOR, brand: brand.name });
+        if (ok?.upi) setUpi(ok);
+        else if (ok) { await app.refresh(); next(); }
       } catch (e) { setErr(e.message); app.refresh().catch(() => {}); }
     }}>Pay {rupees(amount)}</Busy> : <p class="error">Payments open soon.</p>}<button class="btn ghost" onClick={close}>Not now</button></div>
   </Dialog>;
+}
+
+/** Pay to the UPI ID or QR code, then send the reference number so the payment can be matched. */
+function Upi({ order, close }) {
+  const app = useApp();
+  const [utr, setUtr] = useState(''), [err, setErr] = useState(''), [sent, setSent] = useState(false);
+  if (sent) return <Dialog key="sent" title="We have your payment details" onClose={close}><p>We match each payment with our bank account by hand. Your mock opens in My mocks as soon as that is done.</p><p>Reference number: <strong>{utr}</strong></p><div class="row"><button class="btn" onClick={() => { close(); go('my'); }}>Go to My mocks</button></div></Dialog>;
+  return <Dialog key="upi" title="Pay by UPI" onClose={close}><div class="upi"><b>{rupees(order.amount / 100)}</b><img src={order.upi.qr} alt={`QR code to pay ${order.upi.name}`} /><p>Scan with any UPI app{order.upi.id ? <> or pay to <strong>{order.upi.id}</strong></> : ''}. Pay exactly {rupees(order.amount / 100)}.</p>{order.upi.link && <a class="btn ghost" href={order.upi.link}>Open my UPI app</a>}</div>
+    <label>After paying, enter the 12-digit UPI reference number (UTR)<input id="utr" inputmode="numeric" autocomplete="off" maxLength="16" value={utr} onInput={(e) => setUtr(e.currentTarget.value)} /></label>
+    {err && <p class="error" role="alert">{err}</p>}
+    <div class="row"><Busy class="btn" disabled={utr.replace(/\s/g, '').length < 12} run={async () => { setErr(''); try { await api.sendUtr(order.id, utr); await app.refresh().catch(() => {}); setSent(true); } catch (e) { setErr(e.message); } }}>I have paid</Busy><button class="btn ghost" onClick={close}>Cancel</button></div></Dialog>;
 }
 
 function presets() {

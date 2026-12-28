@@ -16,7 +16,7 @@ export function Solution({ q, s, given, lang, skip }) {
     {given === SKIP && skip && <p>You chose "{say(skip.text, lang)}".</p>}
     <div class="why"><h4>Why</h4><Text t={s.explanation} lang={lang} />
       {s.tip && <><h4>Faster way</h4><Text t={s.tip} lang={lang} /></>}
-      {s.past_year && <p><strong>Similar question type seen in:</strong> {s.past_year.exam} {s.past_year.year}.{s.past_year.note ? ` ${s.past_year.note}` : ''} {/^https:\/\//.test(s.past_year.url || '') && <a href={s.past_year.url} target="_blank" rel="noreferrer">Source</a>}</p>}
+      {s.past_year && <p class={/^Asked in/.test(s.past_year.note || '') ? 'real-note' : ''}><strong>{/^Asked in/.test(s.past_year.note || '') ? 'Real past question:' : 'Similar question type seen in:'}</strong> {s.past_year.exam} {s.past_year.year}.{s.past_year.note ? ` ${s.past_year.note}` : ''} {/^https:\/\//.test(s.past_year.url || '') && <a href={s.past_year.url} target="_blank" rel="noreferrer">Source</a>}</p>}
       {s.reference && <p><strong>Read more:</strong> {s.reference.book}{s.reference.author ? ` by ${s.reference.author}` : ''}{s.reference.chapter ? `, ${s.reference.chapter}` : ''}.</p>}
     </div></>;
 }

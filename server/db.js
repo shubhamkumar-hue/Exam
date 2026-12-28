@@ -29,6 +29,10 @@ export function openDb(file) {
     CREATE INDEX IF NOT EXISTS attempts_user ON attempts(user_id, mock_id);
     CREATE UNIQUE INDEX IF NOT EXISTS attempts_open ON attempts(user_id, mock_id) WHERE submitted IS NULL;
     CREATE INDEX IF NOT EXISTS attempts_rank ON attempts(mock_id, ranked, score);
+    -- The free set written for one student, kept so it never changes under them.
+    CREATE TABLE IF NOT EXISTS papers (
+      user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (user_id, mock_id));
+    CREATE UNIQUE INDEX IF NOT EXISTS orders_utr ON orders(payment) WHERE provider = 'upi' AND payment IS NOT NULL AND status <> 'rejected';
     CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, question_id TEXT NOT NULL,
       reason TEXT NOT NULL, created INTEGER NOT NULL, closed INTEGER);

@@ -21,7 +21,7 @@ export const api = {
   async catalogue() {
     const c = await load();
     const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
-    return { payments: 'test', exams: c.exams, mocks: mocks.map((m) => ({
+    return { payments: 'preview', exams: c.exams, mocks: mocks.map((m) => ({
       id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: !!m.free, sample: !!m.sample,
       questions: allQuestions(m).length, marks: allQuestions(m).reduce((n, q) => n + q.marks, 0),
       price: m.free ? 0 : c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null })) };
@@ -33,8 +33,7 @@ export const api = {
   async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', mobile: String(mobile) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
   async logout() { mem.user = null; keep(); },
-  async buy(mocks, { confirmTest, amount }) {
-    if (!(await confirmTest(amount))) return false;
+  async buy(mocks) {
     mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
     return true;
   },

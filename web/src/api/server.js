@@ -26,13 +26,9 @@ export const api = {
   login: (b) => post('/api/login', b),
   logout: () => post('/api/logout'),
   /** Resolves to true once the mocks are the student's, or false if the student closed the payment window. */
-  async buy(mocks, { user, title, color, brand, confirmTest }) {
+  async buy(mocks, { user, title, color, brand }) {
     const o = await post('/api/orders', { mocks });
-    if (o.provider === 'test') {
-      if (!(await confirmTest(o.amount / 100))) return false;
-      await post(`/api/orders/${o.id}/confirm`);
-      return true;
-    }
+    if (o.provider === 'upi') return { ...o, upi: await get(`/api/orders/${o.id}/upi`) };
     await loadCheckout();
     const paid = await new Promise((ok) => {
       const rz = new window.Razorpay({
@@ -46,6 +42,8 @@ export const api = {
     await post(`/api/orders/${o.id}/confirm`, { payment: paid.razorpay_payment_id, signature: paid.razorpay_signature });
     return true;
   },
+  sendUtr: (id, utr) => post(`/api/orders/${id}/utr`, { utr }),
+  checkPayment: (id, what) => post(`/api/admin/orders/${id}/${what}`),
   schedule: (mock, at) => put(`/api/schedules/${encodeURIComponent(mock)}`, { at }),
   cover: (mock) => get(`/api/papers/${encodeURIComponent(mock)}/cover`),
   start: (mock) => post('/api/attempts', { mock }),

@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { attemptLength, buildResult, cleanState, mark, priceFor, publicPaper, sectionWindows, allQuestions } from '../shared/engine.js';
+import QRCode from 'qrcode';
 import { catalogue } from './content.js';
+import { asked, buildSet, freeId, FREE_SETS } from './questions/index.js';
 import { checkPassword, cleanMobile, hashPassword, limiter, sessions } from './auth.js';
 import { checkoutSignatureOk, createRazorpayOrder, webhookSignatureOk } from './payments.js';
 
@@ -19,7 +21,7 @@ export function createApp({ db, content, config, provider }) {
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
   const auth = sessions(db, { secure: config.production });
-  const loginTries = limiter(10, 15 * MIN), ipTries = limiter(100, 15 * MIN), reportTries = limiter(30, 60 * MIN);
+  const loginTries = limiter(10, 15 * MIN), ipTries = limiter(100, 15 * MIN), reportTries = limiter(30, 60 * MIN), utrTries = limiter(10, 60 * MIN);
   const id = () => crypto.randomBytes(12).toString('base64url');
 
   app.use((req, res, next) => {
@@ -53,7 +55,20 @@ export function createApp({ db, content, config, provider }) {
 
   const need = (req) => { if (!req.user) throw new Oops(401, 'Please log in first.'); return req.user; };
   const needAdmin = (req) => { const u = need(req); if (!config.adminMobiles.includes(u.mobile)) throw new Oops(404, 'Not found.'); return u; };
-  const needMock = (mockId) => { const m = content.mock(String(mockId)); if (!m) throw new Oops(404, 'This mock is not available.'); return m; };
+  /** A paper by id. A free set is written once for each student and then kept. */
+  function paperFor(userId, mockId, create = false) {
+    const [, no, examId] = /^free-(\d)-(.+)$/.exec(mockId) || [];
+    if (!examId) return content.mock(mockId);
+    const saved = db.get('SELECT body FROM papers WHERE user_id = ? AND mock_id = ?', userId, mockId);
+    if (saved) return JSON.parse(saved.body);
+    const exam = create && no >= 1 && no <= FREE_SETS && content.exam(examId);
+    if (!exam) return null;
+    const earlier = Array.from({ length: FREE_SETS }, (_, i) => freeId(examId, i + 1)).filter((x) => x !== mockId).map((x) => paperFor(userId, x)).filter(Boolean);
+    const set = buildSet(exam, crypto.randomUUID(), { bank: content.bank(exam.id), id: mockId, title: `Free set ${no}`, avoid: earlier.flatMap(asked) });
+    db.run('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)', userId, mockId, JSON.stringify(set), Date.now());
+    return paperFor(userId, mockId);
+  }
+  const needMock = (mockId, user) => { const m = paperFor(user.id, String(mockId), true); if (!m) throw new Oops(404, 'This mock is not available.'); return m; };
   const owns = (user, mock) => mock.free || !!db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', user.id, mock.id);
   const parse = (a) => ({ ...a, state: JSON.parse(a.state) });
 
@@ -69,13 +84,13 @@ export function createApp({ db, content, config, provider }) {
     const r = mark(mock, a.state.answers, a.state.times);
     const submitted = Math.min(now, a.ends);
     db.run('UPDATE attempts SET submitted = ?, score = ?, max = ?, ranked = ?, state = ? WHERE id = ? AND submitted IS NULL',
-      submitted, r.score, r.max, a.first && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
+      submitted, r.score, r.max, a.first && !mock.personal && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
   }
 
   /** Marks papers whose time ended and that were never handed in. */
   function closeExpired(userId) {
     for (const row of db.all('SELECT * FROM attempts WHERE user_id = ? AND submitted IS NULL AND ends < ?', userId, Date.now() - SYNC_GRACE)) {
-      const mock = content.mock(row.mock_id);
+      const mock = paperFor(userId, row.mock_id);
       if (mock) finish(parse(row), mock, row.ends);
     }
   }
@@ -101,6 +116,7 @@ export function createApp({ db, content, config, provider }) {
       owned: db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id),
       schedules: Object.fromEntries(db.all('SELECT mock_id, at FROM schedules WHERE user_id = ?', u.id).map((r) => [r.mock_id, r.at])),
       attempts: db.all('SELECT id, mock_id, started, ends, submitted, score, max, first FROM attempts WHERE user_id = ? ORDER BY started DESC LIMIT 200', u.id),
+      checking: db.all("SELECT id, mocks, amount, payment utr FROM orders WHERE user_id = ? AND provider = 'upi' AND status = 'review' ORDER BY created DESC", u.id).map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
       now: Date.now(),
     });
   });
@@ -135,7 +151,7 @@ export function createApp({ db, content, config, provider }) {
     const u = need(req);
     if (!provider) throw new Oops(503, 'Payments are not open yet.');
     const ids = [...new Set(Array.isArray(req.body?.mocks) ? req.body.mocks.map(String) : [])].slice(0, 100);
-    const mocks = ids.map(needMock).filter((m) => !owns(u, m));
+    const mocks = ids.map((m) => needMock(m, u)).filter((m) => !owns(u, m));
     if (!mocks.length) throw new Oops(409, 'You already own this.');
     const prices = mocks.map((m) => content.exam(m.exam_id)?.price_inr);
     if (prices.some((p) => !(p > 0))) throw new Oops(409, 'This mock has no price yet.');
@@ -148,6 +164,31 @@ export function createApp({ db, content, config, provider }) {
     db.run('INSERT INTO orders (id, user_id, mocks, amount, provider, provider_order, created) VALUES (?,?,?,?,?,?,?)',
       orderId, u.id, JSON.stringify(mocks.map((m) => m.id)), amount, provider, providerOrder, Date.now());
     res.json({ id: orderId, amount, provider, providerOrder, key: provider === 'razorpay' ? config.razorpay.keyId : null });
+  });
+
+  const upiLink = (o) => `upi://pay?${new URLSearchParams({ pa: config.upi.id, pn: config.upi.name, am: (o.amount / 100).toFixed(2), cu: 'INR', tn: `Order ${o.id.slice(0, 8)}` }).toString().replace(/\+/g, '%20')}`;
+
+  /** What the student needs to pay by UPI: a QR code with the amount in it, or your own QR picture. */
+  app.get('/api/orders/:id/upi', async (req, res) => {
+    const u = need(req), o = db.get("SELECT * FROM orders WHERE id = ? AND user_id = ? AND provider = 'upi'", req.params.id, u.id);
+    if (!o) throw new Oops(404, 'Order not found.');
+    if (config.upi.id) return res.json({ id: config.upi.id, name: config.upi.name, link: upiLink(o), qr: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await QRCode.toString(upiLink(o), { type: 'svg', margin: 1 }))}` });
+    if (!fs.existsSync(config.upi.qrFile)) throw new Oops(503, 'Payments are not open yet.');
+    const type = path.extname(config.upi.qrFile).toLowerCase() === '.png' ? 'png' : 'jpeg';
+    res.json({ id: null, name: config.upi.name, link: null, qr: `data:image/${type};base64,${fs.readFileSync(config.upi.qrFile).toString('base64')}` });
+  });
+
+  /** The student gives the 12-digit UPI reference. The mock opens after you match it with your bank and approve it. */
+  app.post('/api/orders/:id/utr', (req, res) => {
+    const u = need(req), utr = String(req.body?.utr ?? '').replace(/\s/g, '');
+    if (!utrTries(String(u.id))) throw new Oops(429, 'Too many tries. Please wait an hour.');
+    if (!/^\d{12}$/.test(utr)) throw new Oops(400, 'The UPI reference number (UTR) has 12 digits. You can find it in the payment details of your UPI app.');
+    const o = db.get("SELECT * FROM orders WHERE id = ? AND user_id = ? AND provider = 'upi'", req.params.id, u.id);
+    if (!o) throw new Oops(404, 'Order not found.');
+    if (o.status !== 'created') throw new Oops(409, 'We already have the payment details for this order.');
+    try { db.run("UPDATE orders SET payment = ?, status = 'review' WHERE id = ? AND status = 'created'", utr, o.id); }
+    catch { throw new Oops(409, 'This UPI reference has already been used. Please check the number.'); }
+    res.json({ ok: true });
   });
 
   app.post('/api/orders/:id/confirm', (req, res) => {
@@ -163,7 +204,7 @@ export function createApp({ db, content, config, provider }) {
   });
 
   app.put('/api/schedules/:mock', (req, res) => {
-    const u = need(req), mock = needMock(req.params.mock);
+    const u = need(req), mock = needMock(req.params.mock, u);
     if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
     const at = req.body?.at;
     if (at === null) db.run('DELETE FROM schedules WHERE user_id = ? AND mock_id = ?', u.id, mock.id);
@@ -175,7 +216,7 @@ export function createApp({ db, content, config, provider }) {
   });
 
   app.get('/api/papers/:mock/cover', (req, res) => {
-    const u = need(req), mock = needMock(req.params.mock);
+    const u = need(req), mock = needMock(req.params.mock, u);
     if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
     const p = publicPaper(mock);
     const open = db.get('SELECT id FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NULL AND ends > ?', u.id, mock.id, Date.now());
@@ -183,7 +224,7 @@ export function createApp({ db, content, config, provider }) {
   });
 
   app.post('/api/attempts', (req, res) => {
-    const u = need(req), mock = needMock(req.body?.mock);
+    const u = need(req), mock = needMock(req.body?.mock, u);
     if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
     const now = Date.now();
     let a = db.get('SELECT * FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NULL', u.id, mock.id);
@@ -205,14 +246,14 @@ export function createApp({ db, content, config, provider }) {
   };
 
   app.put('/api/attempts/:id', (req, res) => {
-    const a = myAttempt(req), mock = needMock(a.mock_id);
+    const a = myAttempt(req), mock = needMock(a.mock_id, req.user);
     if (a.submitted) return res.json({ closed: true });
     if (Date.now() <= a.ends + SYNC_GRACE) db.run('UPDATE attempts SET state = ? WHERE id = ? AND submitted IS NULL', JSON.stringify(cleanState(mock, req.body)), a.id);
     res.json({ ok: true, now: Date.now() });
   });
 
   app.post('/api/attempts/:id/submit', (req, res) => {
-    const a = myAttempt(req), mock = needMock(a.mock_id);
+    const a = myAttempt(req), mock = needMock(a.mock_id, req.user);
     if (!a.submitted) {
       const now = Date.now();
       if (now <= a.ends + SYNC_GRACE && req.body?.answers) a.state = cleanState(mock, req.body);
@@ -222,7 +263,7 @@ export function createApp({ db, content, config, provider }) {
   });
 
   app.get('/api/attempts/:id/result', (req, res) => {
-    const a = myAttempt(req), mock = needMock(a.mock_id);
+    const a = myAttempt(req), mock = needMock(a.mock_id, req.user);
     if (!a.submitted) throw new Oops(409, 'This paper is not submitted yet.');
     res.json(buildResult(mock, a, { standing: standing(a) }));
   });
@@ -231,7 +272,7 @@ export function createApp({ db, content, config, provider }) {
   app.get('/api/mistakes', (req, res) => {
     const u = need(req), seen = new Set(), out = [];
     for (const row of db.all('SELECT * FROM attempts WHERE user_id = ? AND submitted IS NOT NULL ORDER BY submitted DESC LIMIT 100', u.id)) {
-      const mock = content.mock(row.mock_id);
+      const mock = paperFor(u.id, row.mock_id);
       if (!mock) continue;
       const { answers = {} } = JSON.parse(row.state);
       const status = new Map(mark(mock, answers).questions.map((q) => [q.id, q.status]));
@@ -248,7 +289,7 @@ export function createApp({ db, content, config, provider }) {
   });
 
   app.post('/api/reports', (req, res) => {
-    const u = need(req), mock = needMock(req.body?.mock);
+    const u = need(req), mock = needMock(req.body?.mock, u);
     if (!reportTries(String(u.id))) throw new Oops(429, 'Too many reports. Please try later.');
     if (!db.get('SELECT 1 ok FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NOT NULL', u.id, mock.id)) throw new Oops(403, 'Take this mock first.');
     const q = String(req.body?.question ?? ''), reason = String(req.body?.reason ?? '').trim().slice(0, 500);
@@ -276,9 +317,22 @@ export function createApp({ db, content, config, provider }) {
       revenue: { all: paid.reduce((n, o) => n + o.amount, 0) / 100, week: since(7 * 86400000), day: since(86400000) },
       attempts: db.get('SELECT COUNT(*) n FROM attempts WHERE submitted IS NOT NULL').n,
       exams: Object.entries(byExam).map(([exam, v]) => ({ exam, sold: v.sold, amount: Math.round(v.amount) / 100 })).sort((a, b) => b.amount - a.amount),
-      reports: db.all('SELECT id, mock_id, question_id, reason, created FROM reports WHERE closed IS NULL ORDER BY created DESC LIMIT 100'),
+      checking: db.all("SELECT o.id, o.mocks, o.amount, o.payment utr, o.created, u.name, u.mobile FROM orders o JOIN users u ON u.id = o.user_id WHERE o.provider = 'upi' AND o.status = 'review' ORDER BY o.created LIMIT 200").map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
+      reports: db.all('SELECT id, user_id, mock_id, question_id, reason, created FROM reports WHERE closed IS NULL ORDER BY created DESC LIMIT 100').map(({ user_id, ...x }) => {
+        const m = paperFor(user_id, x.mock_id), q = m && allQuestions(m).find((y) => y.id === x.question_id);
+        return { ...x, text: q?.text.en || q?.text.hi || null, answer: q ? q.options[q.answer]?.en ?? q.answer : null };
+      }),
       problems: content.problems(),
     });
+  });
+  app.post('/api/admin/orders/:id/:what', (req, res) => {
+    needAdmin(req);
+    const o = db.get("SELECT * FROM orders WHERE id = ? AND provider = 'upi' AND status = 'review'", req.params.id);
+    if (!o) throw new Oops(404, 'This payment is not waiting any more.');
+    if (req.params.what === 'approve') settle(o, o.payment);
+    else if (req.params.what === 'reject') db.run("UPDATE orders SET status = 'rejected' WHERE id = ?", o.id);
+    else throw new Oops(404, 'Not found.');
+    res.json({ ok: true });
   });
   app.post('/api/admin/reports/:id/close', (req, res) => { needAdmin(req); db.run('UPDATE reports SET closed = ? WHERE id = ?', Date.now(), Number(req.params.id)); res.json({ ok: true }); });
   app.post('/api/admin/reset-password', async (req, res) => {

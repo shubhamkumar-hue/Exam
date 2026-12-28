@@ -39,6 +39,7 @@ export const shortTitle = (exam, m) => (exam && m.title.startsWith(exam.name) ? 
 export const paperName = (exam, m) => (exam ? `${exam.name}, ${shortTitle(exam, m)}` : m.title);
 
 /** The student's language when we have it, otherwise the one we do have. */
+/** For pages opened without logging in. */
 export const say = (t, lang) => (t == null ? '' : typeof t === 'string' ? t : t[lang] || t.en || t.hi || '');
 export function useTick(ms = 1000) { const [, set] = useState(0); useEffect(() => { const i = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(i); }, [ms]); }
 export function useLoad(fn, deps) {

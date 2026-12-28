@@ -1,113 +1,102 @@
-import { api } from '#api';
+import { useState } from 'preact/hooks';
 import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
-import { Dawn, Scene } from '../ui/scenes.jsx';
-import { order, themeKey, themeOf, themes, themeStyle } from '../themes.js';
+import { order, themeKey, themes, themeStyle } from '../themes.js';
 import { priceFor, BUNDLE_MIN } from '../../../shared/engine.js';
 
 const useCategories = () => {
   const { exams } = useApp();
   return order.map((k) => ({ key: k, ...themes[k], exams: exams.filter((e) => themeKey(e.category) === k) })).filter((c) => c.exams.length);
 };
-const lowest = (list) => Math.min(...list.map((e) => e.price_inr).filter((n) => n > 0));
+const total = (e) => e.sections.reduce((n, s) => n + s.questions, 0);
+const useSit = () => { const app = useApp(); return (m) => (app.me.user ? app.sit(m.id) : go('login', 'exam', m.exam_id)); };
 
 export function Home() {
-  const { exams, mocks } = useApp();
+  const { exams } = useApp();
   const cats = useCategories();
-  const free = mocks.find((m) => m.free);
+  const [find, setFind] = useState(''), [cat, setCat] = useState('');
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const pool = cats.filter((c) => !cat || c.key === cat).flatMap((c) => c.exams.map((e) => ({ e, c }))), all = (text) => words.every((w) => text.toLowerCase().includes(w));
+  const named = pool.filter((x) => all(x.e.name)), shown = (named.length ? named : pool.filter((x) => all(`${x.e.name} ${x.c.name} ${x.c.short}`))).map((x) => x.e);
   return <main>
-    <section class="hero dawn"><Dawn /><div class="wrap"><div class="hero-text">
-      <h1>Sit your exam before exam day</h1>
-      <p>Full mock papers with the real timing and marking, from {rupees(lowest(exams))}. Then every answer, explained.</p>
-      <div class="row"><Link class="btn" to={['exams']}>Choose your exam</Link>{free && <Link class="btn ghost" to={['exam', free.exam_id]}>Try a free paper</Link>}</div>
-    </div></div></section>
+    <section class="intro"><div class="wrap">
+      <div><h1>Practise in the same mix your exam asks</h1>
+        <p>Sets are built on your exam's own topic weightage. Start with three free sets of 25 questions, put together for you alone.</p>
+        <label class="find"><span>Find your exam</span><input id="find" type="search" placeholder="SSC CGL, Bank PO, WBCS" value={find} onInput={(e) => setFind(e.currentTarget.value)} /></label></div>
+      <Mix exams={exams} />
+    </div></section>
 
-    <section class="wrap band"><h2>Which exam are you preparing for?</h2>
-      <div class="posters">{cats.map((c) => <Link key={c.key} class="poster" to={['c', c.key]} style={themeStyle(c.key)}><Scene of={c.key} /><span class="poster-text"><strong>{c.name}</strong><span>{c.short}</span><em>from {rupees(lowest(c.exams))}</em></span></Link>)}</div>
+    <section class="wrap band" id="exams">
+      <div class="chips" role="group" aria-label="Type of exam"><button aria-pressed={!cat} onClick={() => setCat('')}>All exams</button>{cats.map((c) => <button key={c.key} aria-pressed={cat === c.key} onClick={() => setCat(cat === c.key ? '' : c.key)}>{c.name}</button>)}</div>
+      <h2 class="sr">Exams</h2><Cards exams={shown} />
+      {!shown.length && <div class="empty"><p>No exam matches "{find}".</p><button class="btn ghost" onClick={() => { setFind(''); setCat(''); }}>Show all exams</button></div>}
     </section>
 
-    <section class="flow"><div class="wrap band">
-      <h2>What you get with every paper</h2>
-      <div class="steps">
-        <article><Mini kind="book" /><h3>Book your own slot</h3><p>Buy one paper, no subscription. Fix a day and time, and treat it like the real thing.</p></article>
-        <article><Mini kind="sit" /><h3>Sit it full screen</h3><p>Only the paper, the clock and the question palette. Leave the screen and the site notes it.</p></article>
-        <article><Mini kind="learn" /><h3>Learn from every mark</h3><p>Correct marking with negatives, a worked answer for each question, and the topics to fix first.</p></article>
-      </div></div></section>
-
-    <section class="wrap band"><h2>Every exam and its price</h2><ExamList exams={[...exams].sort((a, b) => order.indexOf(themeKey(a.category)) - order.indexOf(themeKey(b.category)))} /></section>
+    <section class="soft"><div class="wrap band"><h2>How a set is made</h2><ol class="made">
+      <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
+      <li><strong>Past papers come first</strong><p>Where we hold the commission's own paper and answer key, those questions are used first. The explanation gives the exam, date and question number.</p></li>
+      <li><strong>New questions fill the rest</strong><p>They are written on the same topics, with worked answers. Your set stays saved, so you can sit it again.</p></li></ol></div></section>
   </main>;
 }
 
-function Mini({ kind }) {
-  if (kind === 'book') return <div class="mini" aria-hidden="true"><div class="cal">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <b key={i}>{d}</b>)}{Array.from({ length: 21 }, (_, i) => <span key={i} class={i === 13 ? 'on' : i < 4 ? 'off' : ''}>{i + 3}</span>)}</div><p class="tag">Sunday, 10 am</p></div>;
-  if (kind === 'sit') return <div class="mini sit" aria-hidden="true"><div class="bar"><i /><b>14:32</b></div><div class="cols"><div><u /><u class="s" /><s class="on" /><s /><s /><s /></div><div class="pal">{Array.from({ length: 20 }, (_, i) => <span key={i} class={'aaanaamaan'[i] ? { a: 'ans', n: 'not', m: 'mrk' }['aaanaamaan'[i]] : ''} />)}</div></div></div>;
-  return <div class="mini learn" aria-hidden="true">{[['Percentage', 90], ['Number series', 72], ['Data interpretation', 34], ['Time and work', 58]].map(([n, v]) => <div key={n}><span>{n}</span><i><b class={v < 50 ? 'low' : ''} style={{ width: `${v}%` }} /></i></div>)}</div>;
+/** The real weightage of a few well-known exams, to show what the sets are built on. */
+function Mix({ exams }) {
+  const list = ['ssc-cgl-t1', 'ibps-po-pre', 'rrb-ntpc-cbt1', 'bpsc-pre'].map((id) => exams.find((e) => e.id === id && e.weightage?.length)).filter(Boolean);
+  const [i, setI] = useState(0);
+  const e = list[i];
+  if (!e) return null;
+  const top = [...e.weightage].sort((a, b) => b.min + b.max - a.min - a.max).slice(0, 7), most = Math.max(...top.map((w) => w.max));
+  return <aside class="mix"><div class="seg" role="group" aria-label="Exam">{list.map((x, k) => <button key={x.id} aria-pressed={k === i} onClick={() => setI(k)}>{x.name.replace(/ (Tier 1|Prelims|CBT 1|CCE Prelims)$/, '').replace(/ CCE$/, '')}</button>)}</div>
+    <h2>What {e.name} asks most</h2><Bars list={top} most={most} /><Link to={['exam', e.id]}>See the full weightage</Link></aside>;
+}
+const Bars = ({ list, most }) => <div class="bars">{list.map((w) => <div key={w.section + w.topic}><span>{w.topic}</span><b>{w.min === w.max ? w.max : `${w.min}–${w.max}`}</b><i><em style={{ width: `${(w.max / most) * 100}%` }} /></i></div>)}</div>;
+
+function Cards({ exams }) {
+  const { mocks, me } = useApp(), sit = useSit();
+  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.personal), free = sets.find((m) => !me.attempts.some((a) => a.mock_id === m.id && a.submitted)) || sets[0], paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
+    <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.past_questions > 0 && <p class="real">{e.past_questions} real past questions</p>}</Link>
+    <div>{free && <button class="btn small" onClick={() => sit(free)}>Start free set</button>}<span>{paid.length ? `${count(paid.length, 'full mock')}, ${rupees(e.price_inr)}` : `${sets.length} free sets`}</span></div></li>; })}</ul>;
 }
 
-function ExamList({ exams }) {
-  const { mocks } = useApp();
-  return <ul class="exams">{exams.map((e) => { const n = mocks.filter((m) => m.exam_id === e.id).length; return <li key={e.id} style={themeStyle(e.category)}><Link to={['exam', e.id]}>
-    <i class="swatch" /><strong>{e.name}</strong><span class="c1">{e.sections.reduce((t, s) => t + s.questions, 0)} questions, {e.duration_min} min</span>
-    <span class="c2">{e.candidates ? `${e.candidates} candidates` : ''}</span><span class="c3">{n ? count(n, 'mock') : 'First mock soon'}</span><b>{rupees(e.price_inr)}</b></Link></li>; })}</ul>;
-}
-
-export function Exams() {
-  const cats = useCategories();
-  return <main class="wrap pad"><h1>All exams</h1>{cats.map((c) => <section key={c.key} class="cat-list"><h2><Link to={['c', c.key]}>{c.name}</Link></h2><ExamList exams={c.exams} /></section>)}</main>;
-}
+export function Exams() { return <main class="wrap pad"><h1>All exams</h1>{useCategories().map((c) => <section key={c.key} class="group-of"><h2><Link to={['c', c.key]}>{c.name}</Link></h2><Cards exams={c.exams} /></section>)}</main>; }
 
 export function Category({ id }) {
-  const key = themeKey(id), t = themes[key];
-  const c = useCategories().find((x) => x.key === key);
-  return <main style={themeStyle(key)}>
-    <section class="hero cat"><Scene of={key} whole /><div class="wrap"><div class="hero-text"><h1>{t.name}</h1><p>{t.line}</p></div></div></section>
-    <section class="wrap band"><h2>Pick your paper</h2>{c ? <ExamList exams={c.exams} /> : <p>Papers for this category are being prepared.</p>}</section>
-  </main>;
+  const key = themeKey(id), c = useCategories().find((x) => x.key === key);
+  return <main class="wrap pad"><Link class="up" to={['exams']}>All exams</Link><h1>{themes[key].name}</h1>{c ? <section class="group-of"><Cards exams={c.exams} /></section> : <p>Papers for this category are being prepared.</p>}</main>;
 }
 
 export function Exam({ id }) {
   const app = useApp();
   const e = app.exam(id);
   if (!e) return <main class="wrap pad narrow"><h1>Exam not found</h1><p>Pick one from the full list.</p><Link class="btn" to={['exams']}>See all exams</Link></main>;
-  const key = themeKey(e.category), t = themeOf(e.category);
-  const mocks = app.mocks.filter((m) => m.exam_id === id);
-  const left = mocks.filter((m) => !app.owns(m) && m.price > 0);
-  const deal = left.length >= BUNDLE_MIN ? priceFor(left.map((m) => m.price)) : null;
-  const total = e.sections.reduce((n, s) => n + s.questions, 0);
-  const locked = e.section_mode === 'locked';
-  const negs = [...new Set(e.sections.map((s) => s.negative))];
-  const neg = negs.length > 1 ? 'Differs by section' : negs[0] ? `${Math.round(negs[0] * 100) / 100} off for a wrong answer` : 'None';
+  const key = themeKey(e.category), mocks = app.mocks.filter((m) => m.exam_id === id), paid = mocks.filter((m) => !m.free);
+  const left = paid.filter((m) => !app.owns(m) && m.price > 0), deal = left.length >= BUNDLE_MIN ? priceFor(left.map((m) => m.price)) : null;
+  const locked = e.section_mode === 'locked', n2 = (x) => Math.round(x * 100) / 100;
   const checked = e.sources?.map((s) => s.checked).filter(Boolean).sort().pop();
   return <main style={themeStyle(e.category)}>
-    <section class="hero exam"><Scene of={key} whole /><div class="wrap"><div class="hero-text"><Link class="up" to={['c', key]}>{t.name}</Link><h1>{e.name}</h1>
-      <p>{total} questions in {e.duration_min} minutes, {e.total_marks} marks.{e.candidates ? ` ${e.candidates[0].toUpperCase()}${e.candidates.slice(1)} candidates.` : ''}</p>
-      {mocks.length > 0 && <a class="btn" href="#mocks" onClick={(ev) => { ev.preventDefault(); document.getElementById('mocks').scrollIntoView({ behavior: 'smooth' }); }}>See the mocks, {rupees(e.price_inr)} each</a>}
-    </div></div></section>
+    <section class="exam-top"><div class="wrap"><Link class="up" to={['c', key]}>{themes[key].name}</Link><h1>{e.name}</h1>
+      <dl><div><dt>Questions</dt><dd>{total(e)}</dd></div><div><dt>Minutes</dt><dd>{e.duration_min}</dd></div><div><dt>Marks</dt><dd>{e.total_marks}</dd></div>{e.candidates && <div><dt>Candidates</dt><dd class="words">{e.candidates}</dd></div>}</dl></div></section>
 
-    <section class="wrap band" id="mocks"><h2>{mocks.length ? 'Mocks you can sit' : api.demo ? 'This paper is not in the demo' : 'The first mock is on its way'}</h2>
-      {!mocks.length && <p>{api.demo ? 'Try the free SBI Clerk sample to see how a paper works.' : 'We are writing and checking this paper now.'} Its pattern and topic weightage are below, so you can start preparing.</p>}
-      <ul class="mocks">{mocks.map((m) => <MockRow key={m.id} m={m} />)}</ul>
+    <div class="wrap band exam-main"><section id="mocks"><h2>Question sets</h2>
+      <ul class="mocks">{[...mocks].sort((a, b) => b.free - a.free).map((m) => <MockRow key={m.id} m={m} />)}</ul>
+      {!paid.length && <p class="muted">The full mock for this exam is not ready yet. Your free sets are.</p>}
       {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span>You save {rupees(deal.full - deal.amount)}</span></div><button class="btn" onClick={() => app.buy(left)}>Buy all {left.length}</button></div>}
+      {e.past_questions > 0 && <p class="real-note"><strong>{e.past_questions} real past questions in our bank</strong>, from {e.past_years.join(', ')}. Your free sets use these first. The explanation shows the date and question number.</p>}
     </section>
+    <section class="pattern"><h2>Paper pattern</h2><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Wrong</th></tr></thead><tbody>{e.sections.map((s) => <tr key={s.id}><td>{s.name}{locked && s.duration_min ? <small>{s.duration_min} min</small> : null}</td><td>{s.questions}</td><td>{n2(s.marks_per_q)}</td><td>{s.negative ? `−${n2(s.negative)}` : '0'}</td></tr>)}</tbody></table>
+      <p>{locked ? 'Each section has its own time. When it ends, the next one opens.' : 'One clock for the whole paper. Move between sections freely.'} {e.languages.includes('hi') ? 'Read it in English or Hindi.' : 'The paper is in English.'}</p>
+      {e.skip_option && <p>To skip a question, choose "{e.skip_option.text.en}". A question left unmarked loses {n2(e.skip_option.blank_negative)}.</p>}</section></div>
 
-    <section class="soft"><div class="wrap band"><h2>How the {e.duration_min} minutes run</h2>
-      <div class="ribbon" style={{ gridTemplateColumns: e.sections.map((s) => `minmax(0,${locked && s.duration_min ? s.duration_min : s.questions}fr)`).join(' ') }}>{e.sections.map((s) => <div key={s.id}><strong>{s.name}</strong><span>{s.questions} questions{s.duration_min ? `, ${s.duration_min} min` : ''}</span></div>)}</div>
-      <dl class="facts"><div><dt>Clock</dt><dd>{locked ? 'Each section has its own time. When it ends, the next one opens.' : 'One clock for the whole paper. Move between sections freely.'}</dd></div><div><dt>Negative marking</dt><dd>{neg}</dd></div>{e.skip_option && <div><dt>Skipping a question</dt><dd>Choose "{e.skip_option.text.en}" to skip at no cost. A question left unmarked loses {Math.round(e.skip_option.blank_negative * 100) / 100}.</dd></div>}<div><dt>Paper language</dt><dd>{e.languages.includes('hi') ? 'English and Hindi, switch any time' : 'English'}</dd></div></dl>
-    </div></section>
-
-    {e.weightage?.length > 0 && <section class="wrap band"><h2>What the paper usually asks</h2><p class="lead">The number of questions each topic brought in recent papers. Our mocks follow the same mix.</p>
-      <div class="weights">{e.sections.map((s) => { const w = e.weightage.filter((x) => x.section === s.id).sort((a, b) => b.min + b.max - a.min - a.max); const top = Math.max(...w.map((x) => x.max)); return w.length ? <div key={s.id}><h3>{s.name}</h3>{w.map((x) => <div key={x.topic} class="w"><span>{x.topic}</span><b>{x.min === x.max ? x.max : `${x.min} to ${x.max}`}</b><i><em style={{ width: `${(x.max / top) * 100}%` }} /><em class="in" style={{ width: `${(x.min / top) * 100}%` }} /></i></div>)}</div> : null; })}</div>
-      {checked && <p class="muted">Pattern last checked on {new Date(`${checked}T12:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}. Always confirm with the official notification.</p>}
-    </section>}
+    {e.weightage?.length > 0 && <section class="soft"><div class="wrap band"><h2>Topic weightage</h2><p class="lead">Questions each topic brought in recent papers. Full mocks follow this mix. Free sets follow it too, except for reading passages and most current affairs.</p>
+      <div class="weights">{e.sections.map((s) => { const w = e.weightage.filter((x) => x.section === s.id).sort((a, b) => b.min + b.max - a.min - a.max); return w.length ? <div key={s.id}><h3>{s.name}</h3><Bars list={w} most={Math.max(...w.map((x) => x.max))} /></div> : null; })}</div>
+      {checked && <p class="muted">Pattern last checked on {new Date(`${checked}T12:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}. Always confirm with the official notification.</p>}</div></section>}
   </main>;
 }
 
 function MockRow({ m }) {
-  const app = useApp();
-  const mine = app.owns(m);
-  const done = app.me.attempts.filter((a) => a.mock_id === m.id && a.submitted);
-  const sit = () => (app.me.user ? app.sit(m.id) : go('login', 'exam', m.exam_id));
-  return <li><div><strong>{shortTitle(app.exam(m.exam_id), m)}</strong>{m.sample && <span class="pill">Sample</span>}{done[0] && <span class="pill good">Last score {done[0].score} of {done[0].max}</span>}
-    <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.languages.includes('hi') ? ', English and Hindi' : ', English'}</span></div>
+  const app = useApp(), sit = useSit(), mine = app.owns(m), done = app.me.attempts.filter((a) => a.mock_id === m.id && a.submitted);
+  const wait = app.me.checking?.some((o) => o.mocks.includes(m.id));
+  return <li><div><strong>{m.personal ? m.title : shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Last score {done[0].score} of {done[0].max}</span>}
+    <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. Different for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
     <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}</b>
-    <div class="row">{mine ? <><button class="btn" onClick={sit}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : <button class="btn" onClick={() => app.buy([m])}>Buy for {rupees(m.price)}</button>}</div></li>;
+    <div class="row">{mine ? <><button class="btn" onClick={() => sit(m)}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : wait ? <span class="pill">Payment being checked</span> : <button class="btn" onClick={() => app.buy([m])}>Buy for {rupees(m.price)}</button>}</div></li>;
 }

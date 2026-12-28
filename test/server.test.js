@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(dir, 'mocks/broken.json'), '{');
 const razorpay = { keyId: 'k', keySecret: 'secret', webhookSecret: 'hook' };
 async function site(provider) {
   const db = openDb(':memory:');
-  const app = createApp({ db, content: contentStore(dir), provider, config: { root, production: false, razorpay, adminMobiles: ['9000000001'] } });
+  const app = createApp({ db, content: contentStore(dir), provider, config: { root, production: false, razorpay, upi: { id: 'shop@upi', name: 'Shop', qrFile: '' }, adminMobiles: ['9000000001'] } });
   const server = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const client = () => {
@@ -39,7 +39,7 @@ test('buy, sit and mark a paper', async (t) => {
   const s = await site('test'); t.after(s.close);
   const c = s.client();
   const cat = await c('GET', '/api/catalogue');
-  assert.equal(cat.body.mocks.length, 2);
+  assert.equal(cat.body.mocks.filter((m) => !m.personal).length, 2);
   assert.equal((await c('POST', '/api/attempts', { mock: 'paid-01' })).status, 401);
   assert.equal((await join(c)).status, 200);
   assert.equal((await c('POST', '/api/attempts', { mock: 'paid-01' })).status, 403);
@@ -111,4 +111,41 @@ test('admin sees sales', async (t) => {
   await c('POST', `/api/orders/${o.body.id}/confirm`);
   const a = (await c('GET', '/api/admin')).body;
   assert.equal(a.revenue.all, 20); assert.equal(a.exams[0].exam, 'sbi-clerk-pre'); assert.equal(a.problems[0].file, 'broken.json');
+});
+
+test('every student gets a different free set, and keeps it', async (t) => {
+  const s = await site(null); t.after(s.close);
+  const [a, b] = [s.client(), s.client()]; await join(a); await join(b, '9876543211');
+  const id = (await a('GET', '/api/catalogue')).body.mocks.find((m) => m.personal).id;
+  const text = (r) => JSON.stringify(r.body.paper.sections.map((x) => x.questions.map((q) => [q.text.en, q.options])));
+  const [x, y] = [await a('POST', '/api/attempts', { mock: id }), await b('POST', '/api/attempts', { mock: id })];
+  assert.notEqual(text(x), text(y));
+  assert.ok(!/"(answer|explanation|past_year)"/.test(JSON.stringify(x.body.paper)));
+  await a('POST', `/api/attempts/${x.body.id}/submit`, {});
+  assert.equal(text(await a('POST', '/api/attempts', { mock: id })), text(x));
+  assert.equal((await a('GET', `/api/attempts/${x.body.id}/result`)).body.standing, null);
+  for (const bad of ['free-1-nothing', 'free-9-sbi-clerk-pre', 'free-0-sbi-clerk-pre']) assert.equal((await a('GET', `/api/papers/${bad}/cover`)).status, 404);
+  const second = await a('POST', '/api/attempts', { mock: id.replace('free-1', 'free-2') });
+  const ask = (r) => r.body.paper.sections.flatMap((x) => x.questions.filter((q) => !q.group_id).map((q) => q.text.en + q.options.map((o) => o.en).sort()));
+  const seen = new Set(ask(x)); assert.equal(ask(second).filter((q) => seen.has(q)).length, 0);
+});
+
+test('upi: a mock opens only after an admin approves the reference', async (t) => {
+  const s = await site('upi'); t.after(s.close);
+  const c = s.client(), other = s.client(), admin = s.client(); await join(c); await join(other, '9876543211'); await join(admin, '9000000001');
+  const o = (await c('POST', '/api/orders', { mocks: ['paid-01'] })).body;
+  const pay = (await c('GET', `/api/orders/${o.id}/upi`)).body;
+  assert.match(pay.link, /pa=shop%40upi.*am=20\.00/); assert.match(pay.qr, /^data:image\/svg/);
+  assert.equal((await other('GET', `/api/orders/${o.id}/upi`)).status, 404);
+  assert.equal((await c('POST', `/api/orders/${o.id}/confirm`)).status, 402);
+  assert.equal((await c('POST', `/api/orders/${o.id}/utr`, { utr: '123' })).status, 400);
+  assert.equal((await c('POST', `/api/orders/${o.id}/utr`, { utr: '1234 5678 9012' })).status, 200);
+  assert.deepEqual((await c('GET', '/api/me')).body.owned, []);
+  const o2 = (await other('POST', '/api/orders', { mocks: ['paid-01'] })).body;
+  assert.equal((await other('POST', `/api/orders/${o2.id}/utr`, { utr: '123456789012' })).status, 409);
+  assert.equal((await c('POST', `/api/admin/orders/${o.id}/approve`)).status, 404);
+  assert.equal((await admin('GET', '/api/admin')).body.checking[0].utr, '123456789012');
+  assert.equal((await admin('POST', `/api/admin/orders/${o.id}/approve`)).status, 200);
+  assert.deepEqual((await c('GET', '/api/me')).body.owned, ['paid-01']);
+  assert.equal((await admin('GET', '/api/admin')).body.revenue.all, 20);
 });

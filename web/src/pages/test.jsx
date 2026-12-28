@@ -20,6 +20,7 @@ export function Test({ mockId }) {
   const app = useApp();
   const [run, setRun] = useState(null), [err, setErr] = useState('');
   const cover = useLoad(() => (app.me.user ? api.cover(mockId) : Promise.reject(new Error('Please log in first.'))), [mockId, !!app.me.user]);
+  if (!app.me.user) return <main class="wrap pad narrow"><h1>Log in to open this paper</h1><p>Your answers and result are saved in your account.</p><button class="btn" onClick={() => go('login', 'test', mockId)}>Log in or create an account</button></main>;
   if (run) return <Paper run={run} mockId={mockId} />;
   return <State s={cover}>{(c) => <Cover c={c} err={err} back={() => { if (window.opener) window.close(); go('exam', c.exam_id); }} start={async () => {
     setErr('');
@@ -51,6 +52,9 @@ function Paper({ run, mockId }) {
   if (!st.current) {
     const local = store.get(key), s = run.state;
     const base = { answers: {}, times: {}, marked: [], visited: [], exits: [], ...(local && Object.keys(local.times || {}).length >= Object.keys(s.times || {}).length ? local : s) };
+    // A paper opened again was left: closed, reloaded or crashed.
+    const seen = local?.seen, before = Object.keys(base.times).length || base.visited.length;
+    if (before) { const at = seen || Date.now(); base.exits = [...base.exits, { kind: 'tab', at, away: Math.round((Date.now() - at) / 1000) }]; }
     st.current = base;
   }
   const s = st.current;
@@ -102,6 +106,7 @@ function Paper({ run, mockId }) {
       const g = liveGroup();
       if (g !== c.win.group) { const i = firstOf(g); setPos([i, 0]); setNote(`Time is over for ${paper.sections[c.pos[0]].name}. You are now in ${paper.sections[i].name}.`); setAsk(false); dirty.current = true; }
       else if (!document.hidden && !leftAt.current) { s.times[c.q.id] = (s.times[c.q.id] || 0) + sec; dirty.current = true; }
+      s.seen = Date.now(); store.set(key, s);
       redraw();
     }, 1000);
     const saver = setInterval(() => { store.set(key, s); save(); }, 10000);
