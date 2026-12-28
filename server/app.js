@@ -127,7 +127,8 @@ export function createApp({ db, content, config, provider }) {
     if (name.length < 2) throw new Oops(400, 'Please enter your name.');
     if (!mobile) throw new Oops(400, 'Please enter a 10-digit Indian mobile number.');
     if (pass.length < 8 || pass.length > 100) throw new Oops(400, 'Choose a password of at least 8 characters.');
-    if (db.get('SELECT 1 ok FROM users WHERE mobile = ?', mobile)) throw new Oops(409, 'This number already has an account. Please log in.');
+    // Numbers are not checked by OTP, so nobody may claim an admin number here. The server makes those accounts itself.
+    if (config.adminMobiles.includes(mobile) || db.get('SELECT 1 ok FROM users WHERE mobile = ?', mobile)) throw new Oops(409, 'This number already has an account. Please log in.');
     const hashed = await hashPassword(pass);
     let r;
     try { r = db.run('INSERT INTO users (name, mobile, pass, created) VALUES (?,?,?,?)', name, mobile, hashed, Date.now()); }

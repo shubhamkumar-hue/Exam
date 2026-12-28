@@ -15,4 +15,4 @@ export const themeKey = (category) => (themes[category] ? category : alias[categ
 export const themeOf = (category) => themes[themeKey(category)];
 export const order = ['banking', 'ssc', 'railway', 'defence', 'state-psc', 'mba', 'law', 'teaching', 'other'];
 export const themeStyle = (category) => ({ '--tag': themeOf(category).tag });
-export const BRAND_COLOR = '#17324d';
+export const BRAND_COLOR = '#16344a';

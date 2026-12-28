@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { createApp } from '../server/app.js';
 import { contentStore } from '../server/content.js';
+import { makeAdmins } from '../server/auth.js';
 import { openDb } from '../server/db.js';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -33,6 +34,7 @@ async function site(provider) {
   };
   return { db, client, close: () => { server.close(); server.closeAllConnections(); } };
 }
+const joinAdmin = async (s, c) => { const [a] = await makeAdmins(s.db, ['9000000001']); assert.equal((await c('POST', '/api/login', a)).status, 200); };
 const join = (c, mobile = '9876543210') => c('POST', '/api/register', { name: 'Asha', mobile, password: 'long-enough' });
 
 test('buy, sit and mark a paper', async (t) => {
@@ -106,11 +108,18 @@ test('accounts: wrong password, repeat number, cross-site posts, try limit', asy
 
 test('admin sees sales', async (t) => {
   const s = await site('test'); t.after(s.close);
-  const c = s.client(); await join(c, '9000000001');
+  const c = s.client(); await joinAdmin(s, c);
   const o = await c('POST', '/api/orders', { mocks: ['paid-01'] });
   await c('POST', `/api/orders/${o.body.id}/confirm`);
   const a = (await c('GET', '/api/admin')).body;
   assert.equal(a.revenue.all, 20); assert.equal(a.exams[0].exam, 'sbi-clerk-pre'); assert.equal(a.problems[0].file, 'broken.json');
+});
+
+test('an admin number cannot be registered by a visitor', async (t) => {
+  const s = await site('upi'); t.after(s.close);
+  for (const m of ['9000000001', '+91 90000 00001']) assert.equal((await join(s.client(), m)).status, 409);
+  await joinAdmin(s, s.client());
+  assert.equal((await makeAdmins(s.db, ['9000000001'])).length, 0);
 });
 
 test('every student gets a different free set, and keeps it', async (t) => {
@@ -132,7 +141,7 @@ test('every student gets a different free set, and keeps it', async (t) => {
 
 test('upi: a mock opens only after an admin approves the reference', async (t) => {
   const s = await site('upi'); t.after(s.close);
-  const c = s.client(), other = s.client(), admin = s.client(); await join(c); await join(other, '9876543211'); await join(admin, '9000000001');
+  const c = s.client(), other = s.client(), admin = s.client(); await join(c); await join(other, '9876543211'); await joinAdmin(s, admin);
   const o = (await c('POST', '/api/orders', { mocks: ['paid-01'] })).body;
   const pay = (await c('GET', `/api/orders/${o.id}/upi`)).body;
   assert.match(pay.link, /pa=shop%40upi.*am=20\.00/); assert.match(pay.qr, /^data:image\/svg/);

@@ -14,6 +14,18 @@ export async function checkPassword(p, stored) {
   return crypto.timingSafeEqual(await scrypt(p, Buffer.from(salt, 'hex'), 64), Buffer.from(key, 'hex')) && !!stored;
 }
 
+/** Makes the account for each admin number that has none, and returns the first passwords. */
+export async function makeAdmins(db, mobiles) {
+  const made = [];
+  for (const mobile of mobiles) {
+    if (db.get('SELECT 1 ok FROM users WHERE mobile = ?', mobile)) continue;
+    const password = crypto.randomBytes(9).toString('base64url');
+    db.run('INSERT INTO users (name, mobile, pass, created) VALUES (?,?,?,?)', 'Admin', mobile, await hashPassword(password), Date.now());
+    made.push({ mobile, password });
+  }
+  return made;
+}
+
 export const cleanMobile = (m) => {
   const d = String(m ?? '').replace(/[^\d]/g, '').replace(/^(?:0|91)(?=\d{10}$)/, '');
   return /^[6-9]\d{9}$/.test(d) ? d : null;

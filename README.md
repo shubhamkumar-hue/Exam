@@ -27,7 +27,7 @@ The mock papers are not in this repository, because they hold the answers. Keep 
 | `RAZORPAY_WEBHOOK_SECRET` | Webhook at `/api/webhooks/razorpay`, events `order.paid` and `payment.captured`. Unlocks a mock even if the student closed the page after paying |
 | `UPI_ID`, `UPI_NAME` | Payment to your own UPI ID, with the amount in the QR code. You approve each payment on the Sales page |
 | `UPI_QR_FILE` | Your own QR picture, used when `UPI_ID` is empty. Default `data/upi-qr.png` |
-| `ADMIN_MOBILES` | Comma-separated mobile numbers that can open the Sales page. Register these accounts before opening the site, since numbers are not checked by OTP |
+| `ADMIN_MOBILES` | Comma-separated mobile numbers that can open the Sales page. The server makes these accounts when it starts and saves the first password in `admin-login.txt` beside the database. Nobody can register an admin number on the site |
 
 `VITE_SUPPORT_EMAIL`, `VITE_LEGAL_NAME` and `VITE_ADDRESS` are read when the site is built. The name is in `web/src/brand.js`.
 

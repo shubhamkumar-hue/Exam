@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '#api';
 import { SKIP } from '../../../shared/engine.js';
-import { clock, go, num, say, shortTitle, spell, store, useApp, useLoad } from '../lib.jsx';
+import { clock, go, letter, num, say, shortTitle, spell, store, useApp, useLoad } from '../lib.jsx';
 import { themeStyle } from '../themes.js';
+import { Dawn } from '../ui/dawn.jsx';
 import { Dialog, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 
 const words = {
@@ -34,10 +35,10 @@ function Cover({ c, start, back, err }) {
   const [ok, setOk] = useState(false), [busy, setBusy] = useState(false);
   const exam = app.exam(c.exam_id), locked = c.section_mode === 'locked';
   const list = (v) => [...new Set(v.map((x) => num(x)))].join(' or ');
-  return <main class="cover" style={themeStyle(exam?.category)}><header><div class="wrap"><p>{exam?.name}</p><h1>{shortTitle(exam, c)}</h1></div></header>
+  return <main class="cover" style={themeStyle(exam?.category)}><header class="hero"><Dawn sun={1250} /><div class="wrap"><p>{exam?.name}</p><h1>{shortTitle(exam, c)}</h1></div></header>
     <div class="wrap band two"><div><h2>The paper</h2><div class="scroll"><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Off if wrong</th>{locked && <th>Minutes</th>}</tr></thead><tbody>{c.sections.map((s) => <tr key={s.id}><td>{s.name}{s.max_attempts ? ` (first ${s.max_attempts} answers count)` : ''}</td><td>{s.count}</td><td>{list(s.marks)}</td><td>{list(s.negative)}</td>{locked && <td>{s.duration_min ?? 'Shared'}</td>}</tr>)}</tbody></table></div>
-      <h2>Before you begin</h2><ul class="rules"><li>You have {c.duration_min} minutes. {locked ? 'Each section closes when its time ends, and the next one opens by itself.' : 'Move between sections as you like.'}</li>{c.skip_option && <li>To skip a question, choose the last option, "{say(c.skip_option.text, 'en')}". It scores 0. A question with nothing chosen loses {num(c.skip_option.blank_negative)} marks.</li>}<li>The clock does not stop, even if you close this window. You can come back while time is left.</li><li>Your answers save by themselves. The paper submits itself when time ends.</li><li>Turn on Do Not Disturb on your phone and computer. A website cannot silence them for you.</li></ul></div>
-      <div class="ready"><h2>{c.resume ? 'Your paper is running' : 'Ready?'}</h2><p>The paper fills your screen. Press Esc to leave full screen. We note each time you leave and show it in your result.</p>
+      <h2>Before you begin</h2><ul class="rules"><li>{c.duration_min} minutes. {locked ? 'Each section closes when its time ends, and the next one opens by itself.' : c.sections.length > 1 ? 'Move between sections as you like.' : 'Answer in any order.'}</li>{c.skip_option && <li>To skip a question, choose the last option, "{say(c.skip_option.text, 'en')}". It scores 0. A question with nothing chosen loses {num(c.skip_option.blank_negative)} marks.</li>}<li>The clock keeps running if you close this window. You can come back while time is left.</li><li>Answers save by themselves, and the paper submits itself when time ends.</li><li>Keep your phone on silent and some rough paper beside you.</li></ul></div>
+      <div class="ready"><h2>{c.resume ? 'Your paper is running' : 'Ready?'}</h2><p>The paper fills your screen. Press Esc to leave full screen. Your result shows how often you left.</p>
         {!c.resume && <label class="check"><input id="ready" type="checkbox" checked={ok} onChange={(e) => setOk(e.currentTarget.checked)} /><span>I have read this and my time is free.</span></label>}
         {err && <p class="error" role="alert">{err}</p>}
         <div class="row"><button class="btn" disabled={busy || (!ok && !c.resume)} onClick={async () => { setBusy(true); await start(); setBusy(false); }}>{busy ? 'Opening' : c.resume ? 'Continue the paper' : 'Start the paper'}</button><button class="btn ghost" onClick={back}>Not now</button></div></div></div></main>;
@@ -133,7 +134,7 @@ function Paper({ run, mockId }) {
   const open = (i) => windows[i].group === win.group;
   const move = (d) => {
     let [a, b] = pos; b += d;
-    if (b >= sec.questions.length) { if (a + 1 < paper.sections.length && open(a + 1)) { a++; b = 0; } else b = 0; }
+    if (b >= sec.questions.length) { if (a + 1 < paper.sections.length && open(a + 1)) { a++; b = 0; } else if (a + 1 === paper.sections.length) { setPal(false); setAsk(true); return; } else { b = 0; setNote(`That was the last question of ${sec.name}. The next section opens when this one's time ends, so you can go over your answers.`); } }
     if (b < 0) { if (a > 0 && open(a - 1)) { a--; b = paper.sections[a].questions.length - 1; } else return; }
     setPos([a, b]); setPal(false); document.querySelector('.paper-q')?.scrollTo(0, 0);
   };
@@ -144,6 +145,7 @@ function Paper({ run, mockId }) {
   const tally = (qs) => qs.reduce((o, x) => { o[kind(x.id)]++; return o; }, { answered: 0, not: 0, unseen: 0, marked: 0, both: 0 });
   const t = tally(sec.questions);
   const blanks = paper.sections.flatMap((x) => x.questions).filter((x) => !has(x.id)).length;
+  const everyone = paper.sections.reduce((n, x) => n + x.questions.length, 0);
   const left = Math.ceil((win.end - passed()) / 1000);
   const group = sec.groups.find((g) => g.id === q.group_id);
   const resume = async () => { if (run.fs && full.can()) { await full.enter(); if (full.on()) return; } const l = leftAt.current; if (l) { s.exits.push({ kind: l.kind, at: l.at, away: Math.round((Date.now() - l.at) / 1000) }); leftAt.current = null; } setOut(false); change(); };
@@ -152,8 +154,9 @@ function Paper({ run, mockId }) {
 
   return <div class="paper" style={{ ...themeStyle(exam?.category), '--q': `${1.06 * size}rem` }}>
     <header><div class="p-title"><strong>{exam?.name}</strong><span>{shortTitle(exam, paper)}</span></div>
-      <div class={`p-clock ${left <= 60 ? 'low' : ''}`} role="timer"><span>{win.locked ? w.sectionLeft : w.left}</span><b>{clock(left)}</b></div>
+      <div class={`p-clock ${left <= 300 ? 'low' : ''}`} role="timer"><span>{win.locked ? w.sectionLeft : w.left}</span><b>{clock(left)}</b></div>
       <button class="p-pal" onClick={() => setPal(!pal)} aria-expanded={pal}>{w.palette}</button></header>
+    <div class="p-bar" aria-hidden="true"><i style={{ transform: `scaleX(${1 - blanks / everyone})` }} /></div>
     <div class="p-tabs" role="tablist">{paper.sections.map((x, i) => <button key={x.id} role="tab" aria-selected={i === pos[0]} disabled={!open(i)} onClick={() => setPos([i, 0])}>{x.name}{!open(i) && <small>{windows[i].start > passed() ? ' (later)' : ' (over)'}</small>}</button>)}</div>
     {note && <p class="p-note" role="status">{note}<button onClick={() => setNote('')}>OK</button></p>}
     {net === 'off' && <p class="p-note off" role="status">No internet. Keep going, your answers are safe on this device and will be sent when it returns.</p>}
@@ -161,14 +164,14 @@ function Paper({ run, mockId }) {
       <section class={`paper-q ${group ? 'split' : ''}`}>
         <div class="p-tools"><h1>{w.question} {pos[1] + 1}<small> of {sec.questions.length}</small></h1><span class="p-marks">+{num(q.marks)}{q.negative ? `, −${num(q.negative)}` : ''}</span><LangSwitch langs={paper.languages} lang={lang} set={setLang} /><div class="seg" role="group" aria-label="Text size"><button onClick={() => setSize(Math.max(0.9, size - 0.12))} aria-label="Smaller text">A−</button><button onClick={() => setSize(Math.min(1.6, size + 0.12))} aria-label="Larger text">A+</button></div>{exam?.category === 'mba' && <button class="chip" aria-pressed={calc} onClick={() => setCalc(!calc)}>Calculator</button>}</div>
         {group && <Group g={group} lang={lang} />}
-        <div class="p-ask"><Text t={q.text} lang={lang} class="q-text" /><Figure svg={q.svg} />
+        <div class="p-ask" key={q.id}><Text t={q.text} lang={lang} class="q-text" /><Figure svg={q.svg} />
           {q.type === 'numeric' ? <Keypad key={q.id} label={w.type} value={s.answers[q.id] ?? ''} set={setAnswer} /> :
-            <div class="opts" role="radiogroup" aria-label={`${w.question} ${pos[1] + 1}`}>{q.options.map((o, i) => <button key={i} type="button" role="radio" aria-checked={s.answers[q.id] === i} onClick={() => setAnswer(i)}><b>{i + 1}</b><span lang={o[lang] ? lang : 'en'}>{say(o, lang)}</span></button>)}
-              {paper.skip_option && <button type="button" role="radio" aria-checked={s.answers[q.id] === SKIP} onClick={() => setAnswer(SKIP)}><b>{q.options.length + 1}</b><span>{say(paper.skip_option.text, lang)}</span></button>}</div>}</div>
+            <div class="opts" role="radiogroup" aria-label={`${w.question} ${pos[1] + 1}`}>{q.options.map((o, i) => <button key={i} type="button" role="radio" aria-checked={s.answers[q.id] === i} onClick={() => setAnswer(i)}><b>{letter(i)}</b><span lang={o[lang] ? lang : 'en'}>{say(o, lang)}</span></button>)}
+              {paper.skip_option && <button type="button" role="radio" aria-checked={s.answers[q.id] === SKIP} onClick={() => setAnswer(SKIP)}><b>{letter(q.options.length)}</b><span>{say(paper.skip_option.text, lang)}</span></button>}</div>}</div>
       </section>
       <aside class={pal ? 'open' : ''} aria-label={w.palette}>
         <div class="legend">{['answered', 'not', 'unseen', 'marked', 'both'].map((k) => <span key={k}><i class={`cell ${k}`}>{t[k]}</i>{w[k]}</span>)}</div>
-        <h2>{sec.name}</h2><div class="cells">{sec.questions.map((x, i) => <button key={x.id} class={`cell ${kind(x.id)}`} aria-current={i === pos[1] ? 'true' : undefined} aria-label={`${w.question} ${i + 1}, ${w[kind(x.id)]}`} onClick={() => { setPos([pos[0], i]); setPal(false); }}>{i + 1}</button>)}</div>
+        <p class="p-done"><strong>{everyone - blanks}</strong> of {everyone} answered</p><h2>{sec.name}</h2><div class="cells">{sec.questions.map((x, i) => <button key={x.id} class={`cell ${kind(x.id)}`} aria-current={i === pos[1] ? 'true' : undefined} aria-label={`${w.question} ${i + 1}, ${w[kind(x.id)]}`} onClick={() => { setPos([pos[0], i]); setPal(false); }}>{i + 1}</button>)}</div>
         <button class="btn submit" onClick={() => setAsk(true)}>{w.submit}</button></aside>
     </div>
     <footer><button class="ghosty" onClick={() => { setMark(true); move(1); }}>{w.mark}</button><button class="ghosty" onClick={() => { setAnswer(undefined); setMark(false); }}>{w.clear}</button><span /><button class="ghosty" onClick={() => move(-1)} disabled={pos[1] === 0 && !(pos[0] > 0 && open(pos[0] - 1))}>{w.back}</button><button class="btn" onClick={() => { setMark(false); move(1); }}>{w.next}</button></footer>

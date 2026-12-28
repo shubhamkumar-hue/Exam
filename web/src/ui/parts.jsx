@@ -36,7 +36,8 @@ export function State({ s, children }) {
   return children(s.data);
 }
 
-export function Mark() { return <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0f4c5c" /><rect x="8" y="6" width="16" height="20" fill="#ffd98f" /><path d="M16 6v20M8 15h16" stroke="#0f4c5c" stroke-width="2.4" /></svg>; }
+/** The sun, at five o'clock. */
+export function Mark() { return <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#ffd98f" /><path d="M16 6v10l5 8.6" fill="none" stroke="#8a4526" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>; }
 
 export function Header({ route }) {
   const { me } = useApp();

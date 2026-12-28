@@ -54,7 +54,7 @@ function Upi({ order, close }) {
 function presets() {
   const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
   const sunday = (7 - new Date().getDay()) % 7 || 7;
-  return [['Tonight, 8 pm', at(0, 20)], ['Tomorrow, 6 am', at(1, 6)], ['Tomorrow, 8 pm', at(1, 20)], [sunday === 1 ? null : 'Sunday, 10 am', at(sunday, 10)]].filter(([n, d]) => n && d > Date.now() + 600000);
+  return [['Today, 5 am', at(0, 5)], ['Tomorrow, 5 am', at(1, 5)], ['Tonight, 8 pm', at(0, 20)], ['Tomorrow, 8 pm', at(1, 20)], [sunday === 1 ? null : 'Sunday, 10 am', at(sunday, 10)]].filter(([n, d]) => n && d > Date.now() + 600000);
 }
 
 function Plan({ mock, close }) {

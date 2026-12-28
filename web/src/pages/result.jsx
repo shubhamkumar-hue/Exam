@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { api } from '#api';
 import { SKIP } from '../../../shared/engine.js';
-import { count, Link, num, paperName, say, spell, useApp, useLoad } from '../lib.jsx';
+import { count, Link, letter, num, paperName, say, spell, useApp, useLoad } from '../lib.jsx';
 import { themeStyle } from '../themes.js';
 import { Busy, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 
@@ -12,7 +12,7 @@ export function Solution({ q, s, given, lang, skip }) {
   return <>
     <Text t={q.text} lang={lang} class="q-text" /><Figure svg={q.svg} />
     {q.type === 'numeric' ? <p class="typed">Correct answer <b class="ok">{s.answer}</b>{!none && !right && <>, you typed <b class="no">{given}</b></>}</p> :
-      <ol class="opts shown">{q.options.map((o, i) => <li key={i} class={i === s.answer ? 'ok' : i === given ? 'no' : ''}><b>{i + 1}</b><span>{say(o, lang)}</span>{i === s.answer ? <em>{i === given ? 'Correct, your answer' : 'Correct answer'}</em> : i === given ? <em>Your answer</em> : null}</li>)}</ol>}
+      <ol class="opts shown">{q.options.map((o, i) => <li key={i} class={i === s.answer ? 'ok' : i === given ? 'no' : ''}><b>{letter(i)}</b><span>{say(o, lang)}</span>{i === s.answer ? <em>{i === given ? 'Correct, your answer' : 'Correct answer'}</em> : i === given ? <em>Your answer</em> : null}</li>)}</ol>}
     {given === SKIP && skip && <p>You chose "{say(skip.text, lang)}".</p>}
     <div class="why"><h4>Why</h4><Text t={s.explanation} lang={lang} />
       {s.tip && <><h4>Faster way</h4><Text t={s.tip} lang={lang} /></>}
@@ -59,7 +59,7 @@ function Sheet({ d, app }) {
       <div><h2>Section by section</h2><div class="weights one">{marks.sections.map((x) => <div key={x.id} class="secrow"><p><strong>{x.name}</strong><b>{num(x.score)} of {num(x.max)}</b></p><div class="stack3" role="img" aria-label={`${x.right} right, ${x.wrong} wrong, ${x.skipped} not answered`}><i class="ok" style={{ flex: x.right }} /><i class="no" style={{ flex: x.wrong }} /><i style={{ flex: x.skipped + x.blank + x.notCounted }} /></div><p class="muted">{x.right} right, {x.wrong} wrong, {x.skipped + x.blank} not answered{x.notCounted ? `, ${x.notCounted} not counted` : ''}. {spell(x.time)}.</p></div>)}</div></div>
       <div><h2>What to work on next</h2>
         {tested === 0 ? <p>You did not answer any question, so there is nothing to compare yet. Sit it again when you have the full time.</p> : <>
-        {fix.length ? <ol class="fix">{fix.map((t) => <li key={t.section + t.topic}><strong>{t.topic}</strong><span>{t.right} of {t.total} right. {num(Math.round(lostMarks(t) * 100) / 100)} marks to gain.{t.time ? ` About ${spell(t.time / t.total)} each.` : ''}</span></li>)}</ol> : <p>Full marks. Take the next paper.</p>}
+        {fix.length ? <ol class="fix">{fix.map((t) => <li key={t.section + t.topic}><strong>{t.topic}</strong><span>{t.right} of {t.total} right. {num(Math.round(lostMarks(t) * 100) / 100)} marks to gain.{t.time >= t.total ? ` About ${spell(t.time / t.total)} each.` : ''}</span></li>)}</ol> : <p>Full marks. Take the next paper.</p>}
         {marks.lost > 0 && <p>{mock.skip_option ? `Choosing "${say(mock.skip_option.text, 'en')}" on your ${count(marks.wrong, 'wrong answer')} and ${count(marks.blank, 'unmarked question')} would have given you ${num(ifLeft)}.` : `Leaving your ${count(marks.wrong, 'wrong answer')} blank would have given you ${num(ifLeft)}.`}</p>}
         {slow.length > 0 && <p>You spent over a minute and a half on {count(slow.length, 'question')} that went wrong. The longest was question {slow[0].no}, {spell(slow[0].r.time)}. In the exam, leave such questions and come back.</p>}</>}
         <p>{attempt.exits.length ? `You left the exam screen ${count(attempt.exits.length, 'time')}, for ${spell(attempt.exits.reduce((a, e) => a + e.away, 0))} in all.` : 'You never left the exam screen.'}</p>

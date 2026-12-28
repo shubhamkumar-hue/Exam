@@ -2,40 +2,50 @@ import { useState } from 'preact/hooks';
 import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
 import { order, themeKey, themes, themeStyle } from '../themes.js';
 import { priceFor, BUNDLE_MIN } from '../../../shared/engine.js';
+import { Dawn, Student } from '../ui/dawn.jsx';
 
 const useCategories = () => {
   const { exams } = useApp();
   return order.map((k) => ({ key: k, ...themes[k], exams: exams.filter((e) => themeKey(e.category) === k) })).filter((c) => c.exams.length);
 };
 const total = (e) => e.sections.reduce((n, s) => n + s.questions, 0);
-const useSit = () => { const app = useApp(); return (m) => (app.me.user ? app.sit(m.id) : go('login', 'exam', m.exam_id)); };
+const useSit = () => { const app = useApp(); return (m) => (app.me.user ? app.sit(m.id) : go('login', 'test', m.id)); };
+
+const nextFree = (app, id) => { const sets = app.mocks.filter((m) => m.exam_id === id && m.free); return sets.find((m) => !app.me.attempts.some((a) => a.mock_id === m.id && a.submitted)) || sets[0]; };
 
 export function Home() {
   const { exams } = useApp();
-  const cats = useCategories();
-  const [find, setFind] = useState(''), [cat, setCat] = useState('');
-  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-  const pool = cats.filter((c) => !cat || c.key === cat).flatMap((c) => c.exams.map((e) => ({ e, c }))), all = (text) => words.every((w) => text.toLowerCase().includes(w));
-  const named = pool.filter((x) => all(x.e.name)), shown = (named.length ? named : pool.filter((x) => all(`${x.e.name} ${x.c.name} ${x.c.short}`))).map((x) => x.e);
-  return <main>
-    <section class="intro"><div class="wrap">
-      <div><h1>Practise in the same mix your exam asks</h1>
-        <p>Sets are built on your exam's own topic weightage. Start with three free sets of 25 questions, put together for you alone.</p>
-        <label class="find"><span>Find your exam</span><input id="find" type="search" placeholder="SSC CGL, Bank PO, WBCS" value={find} onInput={(e) => setFind(e.currentTarget.value)} /></label></div>
-      <Mix exams={exams} />
-    </div></section>
+  const cats = useCategories(), [cat, setCat] = useState('');
+  return <main class="home">
+    <section class="hero"><Dawn><Student /></Dawn><div class="wrap"><div class="say">
+      <h1 lang="hi-Latn">Subah 5 baje, <span>sabse aage.</span></h1>
+      <p>Mock tests that follow your exam's real topic weightage. Pick your exam and start with a free set made only for you.</p>
+      <Finder /></div></div></section>
 
-    <section class="wrap band" id="exams">
+    <section class="wrap band" id="exams"><h2>Choose your exam</h2>
       <div class="chips" role="group" aria-label="Type of exam"><button aria-pressed={!cat} onClick={() => setCat('')}>All exams</button>{cats.map((c) => <button key={c.key} aria-pressed={cat === c.key} onClick={() => setCat(cat === c.key ? '' : c.key)}>{c.name}</button>)}</div>
-      <h2 class="sr">Exams</h2><Cards exams={shown} />
-      {!shown.length && <div class="empty"><p>No exam matches "{find}".</p><button class="btn ghost" onClick={() => { setFind(''); setCat(''); }}>Show all exams</button></div>}
+      <Cards key={cat} exams={cats.filter((c) => !cat || c.key === cat).flatMap((c) => c.exams)} />
     </section>
 
-    <section class="soft"><div class="wrap band"><h2>How a set is made</h2><ol class="made">
-      <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
-      <li><strong>Past papers come first</strong><p>Where we hold the commission's own paper and answer key, those questions are used first. The explanation gives the exam, date and question number.</p></li>
-      <li><strong>New questions fill the rest</strong><p>They are written on the same topics, with worked answers. Your set stays saved, so you can sit it again.</p></li></ol></div></section>
+    <section class="soft"><div class="wrap band mixrow rise"><div><h2>Study what your exam really asks</h2>
+      <ol class="made">
+        <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
+        <li><strong>Past papers come first</strong><p>Where we hold the commission's own paper and answer key, those questions are used first, with the exam, date and question number.</p></li>
+        <li><strong>New questions fill the rest</strong><p>They are written on the same topics, with worked answers. Your set stays saved, so you can sit it again.</p></li></ol></div>
+      <Mix exams={exams} /></div></section>
   </main>;
+}
+
+/** Name an exam, press Start. The shortest way from the first screen into a paper. */
+function Finder() {
+  const app = useApp(), sit = useSit(), [find, setFind] = useState('');
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean), all = (text) => words.every((w) => text.toLowerCase().includes(w));
+  const named = app.exams.filter((e) => all(e.name)), wide = named.length ? named : app.exams.filter((e) => all(`${e.name} ${themes[themeKey(e.category)].name} ${themes[themeKey(e.category)].short}`));
+  const known = [...new Set([...['ssc-cgl-t1', 'bpsc-pre', 'ibps-po-pre'].map(app.exam).filter(Boolean), ...app.exams.filter((e) => nextFree(app, e.id))])].sort((a, b) => !nextFree(app, a.id) - !nextFree(app, b.id)).slice(0, 3);
+  const list = words.length ? wide.slice(0, 3) : known.length === 3 ? known : app.exams.slice(0, 3);
+  return <div class="finder"><label>Which exam are you preparing for?<input id="find" type="search" autocomplete="off" placeholder="SSC, Bank PO, BPSC, Railway" value={find} onInput={(e) => setFind(e.currentTarget.value)} /></label>
+    <ul aria-live="polite">{list.map((e) => { const free = nextFree(app, e.id); return <li key={e.id}><Link to={['exam', e.id]}><strong>{e.name}</strong><span>{e.past_questions ? `${e.past_questions} real past questions` : `${total(e)} questions, ${e.duration_min} min`}</span></Link>{free && <button class="btn small" onClick={() => sit(free)} aria-label={`Start a free ${e.name} set`}>Start free</button>}</li>; })}
+      {!list.length && <li><span>No exam matches "{find}".</span><button class="link" onClick={() => setFind('')}>Clear</button></li>}</ul></div>;
 }
 
 /** The real weightage of a few well-known exams, to show what the sets are built on. */
@@ -51,10 +61,10 @@ function Mix({ exams }) {
 const Bars = ({ list, most }) => <div class="bars">{list.map((w) => <div key={w.section + w.topic}><span>{w.topic}</span><b>{w.min === w.max ? w.max : `${w.min}–${w.max}`}</b><i><em style={{ width: `${(w.max / most) * 100}%` }} /></i></div>)}</div>;
 
 function Cards({ exams }) {
-  const { mocks, me } = useApp(), sit = useSit();
-  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.personal), free = sets.find((m) => !me.attempts.some((a) => a.mock_id === m.id && a.submitted)) || sets[0], paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
+  const app = useApp(), { mocks } = app, sit = useSit();
+  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.personal), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
     <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.past_questions > 0 && <p class="real">{e.past_questions} real past questions</p>}</Link>
-    <div>{free && <button class="btn small" onClick={() => sit(free)}>Start free set</button>}<span>{paid.length ? `${count(paid.length, 'full mock')}, ${rupees(e.price_inr)}` : `${sets.length} free sets`}</span></div></li>; })}</ul>;
+    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{paid.length ? `${count(paid.length, 'full mock')}, ${rupees(e.price_inr)}` : sets.length ? count(sets.length, 'free set') : ''}</span></div></li>; })}</ul>;
 }
 
 export function Exams() { return <main class="wrap pad"><h1>All exams</h1>{useCategories().map((c) => <section key={c.key} class="group-of"><h2><Link to={['c', c.key]}>{c.name}</Link></h2><Cards exams={c.exams} /></section>)}</main>; }

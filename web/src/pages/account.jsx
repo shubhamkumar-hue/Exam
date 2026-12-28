@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
 import { api } from '#api';
 import { brand } from '../brand.js';
-import { calendarLink, count, go, Link, paperName, rupees, say, useApp, useLoad, useTick, when } from '../lib.jsx';
+import { calendarLink, count, go, letter, Link, paperName, rupees, say, useApp, useLoad, useTick, when } from '../lib.jsx';
 import { themeStyle } from '../themes.js';
 import { Busy, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
+import { Dawn, Student } from '../ui/dawn.jsx';
 import { Solution } from './result.jsx';
 
 export function AccountForm({ done }) {
@@ -28,7 +29,8 @@ export function AccountForm({ done }) {
 }
 
 export function Login({ back }) {
-  return <main class="wrap pad narrow"><h1>Your account</h1><p>Your mocks, slots and results stay with your mobile number.</p><AccountForm done={() => go(...(back.length ? back : ['my']))} /></main>;
+  const paper = back[0] === 'test';
+  return <main class="enter"><section><h1>{paper ? 'One step before your paper' : 'Your account'}</h1><p>{paper ? 'Make a free account so your answers and result are saved. Your paper opens next.' : 'Your mocks, slots and results stay with your mobile number.'}</p><AccountForm done={() => go(...(back.length ? back : ['my']))} /></section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
 }
 
 function away(ms) {
@@ -85,7 +87,7 @@ function Retry({ i, lang }) {
   const q = i.question;
   return <article class="q-card"><p class="q-meta">{app.exam(i.exam_id)?.name}, {i.section}, {q.topic}</p><Group g={i.group} lang={lang} />
     {open ? <Solution q={q} s={q} given={pick} lang={lang} /> : <><Text t={q.text} lang={lang} class="q-text" />
-      {q.type === 'numeric' ? <label>Your answer<input id={`r-${q.id}`} inputmode="decimal" value={pick ?? ''} onInput={(e) => setPick(e.currentTarget.value)} /></label> : <div class="opts">{q.options.map((o, n) => <button key={n} type="button" aria-pressed={pick === n} onClick={() => setPick(n)}><b>{n + 1}</b><span>{say(o, lang)}</span></button>)}</div>}
+      {q.type === 'numeric' ? <label>Your answer<input id={`r-${q.id}`} inputmode="decimal" value={pick ?? ''} onInput={(e) => setPick(e.currentTarget.value)} /></label> : <div class="opts">{q.options.map((o, n) => <button key={n} type="button" aria-pressed={pick === n} onClick={() => setPick(n)}><b>{letter(n)}</b><span>{say(o, lang)}</span></button>)}</div>}
       <button class="btn" onClick={() => setOpen(true)}>{pick === null ? 'Show the answer' : 'Check my answer'}</button></>}
   </article>;
 }
@@ -97,7 +99,7 @@ const pages = {
     <h2>During the paper</h2><p>The paper opens in its own full-screen window. Press Esc to leave full screen. The clock keeps running, as it would in the exam hall, and your result shows how often you left. A website cannot switch off notifications from your phone or computer, so turn on Do Not Disturb before you begin.</p><p>Your answers are saved as you go. If your internet or power fails, open the paper again and continue with the time that is left.</p>
     <h2>After the paper</h2><p>You see your marks, the time you spent, and a worked answer for each question. Where we have checked it, we also name a book, or a year in which a similar type of question came. If an answer looks wrong to you, report it from the same page.</p></>],
   refunds: ['Refunds', <><p>If you paid and the mock did not open in your account within 24 hours, or you were charged twice, you get a full refund to the same payment method.</p><p>If a paper has a fault that stops you from finishing it, write to us within 7 days and choose a refund or another paper.</p><p>Once you have started a paper without a fault, it cannot be refunded.</p></>],
-  terms: ['Terms', <><p>{brand.name} sells practice papers. They follow the published pattern of each exam and are written for practice. They are not official papers, and we do not promise a score, a rank or a job.</p><p>Your purchase is for your own use. Please do not copy, share or resell the questions.</p><p>You are responsible for the details you give and for keeping your password private.</p></>],
+  terms: ['Terms', <><p>{brand.name} sells practice papers. They follow the published pattern of each exam. Unless a question or paper names the official paper it came from, it is written by us for practice. We are not connected with any exam body, and we do not promise a score, a rank or a job.</p><p>Your purchase is for your own use. Please do not copy, share or resell the questions.</p><p>You are responsible for the details you give and for keeping your password private.</p></>],
   privacy: ['Privacy', <><p>We keep your name, mobile number, purchases, booked slots and answers, so that your papers and results work. Your password is stored in scrambled form.</p><p>Payments are handled by the payment company. We never see or keep your card or UPI PIN.</p><p>During a paper we note when you leave the full-screen window. We do not use your camera, microphone or screen.</p><p>We do not sell your details. To have your account deleted, write to {mail}.</p></>],
   contact: ['Contact', <><p>Write to {mail}. Include your mobile number and the name of the paper.</p>{brand.legalName && <p>{brand.legalName}<br />{brand.address}</p>}</>],
 };
