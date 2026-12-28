@@ -1,3 +1,4 @@
+import { api } from '#api';
 import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
 import { Dawn, Scene } from '../ui/scenes.jsx';
 import { order, themeKey, themeOf, themes, themeStyle } from '../themes.js';
@@ -82,8 +83,8 @@ export function Exam({ id }) {
       {mocks.length > 0 && <a class="btn" href="#mocks" onClick={(ev) => { ev.preventDefault(); document.getElementById('mocks').scrollIntoView({ behavior: 'smooth' }); }}>See the mocks, {rupees(e.price_inr)} each</a>}
     </div></div></section>
 
-    <section class="wrap band" id="mocks"><h2>{mocks.length ? 'Mocks you can sit' : 'The first mock is on its way'}</h2>
-      {!mocks.length && <p>We are writing and checking this paper now. Its pattern and topic weightage are below, so you can start preparing.</p>}
+    <section class="wrap band" id="mocks"><h2>{mocks.length ? 'Mocks you can sit' : api.demo ? 'This paper is not in the demo' : 'The first mock is on its way'}</h2>
+      {!mocks.length && <p>{api.demo ? 'Try the free SBI Clerk sample to see how a paper works.' : 'We are writing and checking this paper now.'} Its pattern and topic weightage are below, so you can start preparing.</p>}
       <ul class="mocks">{mocks.map((m) => <MockRow key={m.id} m={m} />)}</ul>
       {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span>You save {rupees(deal.full - deal.amount)}</span></div><button class="btn" onClick={() => app.buy(left)}>Buy all {left.length}</button></div>}
     </section>

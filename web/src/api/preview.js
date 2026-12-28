@@ -1,7 +1,7 @@
 // Runs the whole site inside one browser, with no server and no money. Used only for the shareable preview.
 import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, publicPaper, sectionWindows, withExamRules } from '../../../shared/engine.js';
 
-const KEY = 'tayyari-preview-1';
+const KEY = 'paanch-baje-preview-1';
 const fresh = () => ({ user: null, owned: [], schedules: {}, attempts: [] });
 let mem = fresh();
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
@@ -17,6 +17,7 @@ const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times
 
 export const api = {
   preview: true,
+  demo: import.meta.env.MODE === 'demo',
   async catalogue() {
     const c = await load();
     const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
