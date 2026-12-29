@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '#api';
 import { brand } from '../brand.js';
 import { calendarLink, count, go, letter, Link, paperName, rupees, say, useApp, useLoad, useTick, when } from '../lib.jsx';
@@ -11,6 +11,13 @@ export function AccountForm({ done }) {
   const app = useApp();
   const [mode, setMode] = useState('new'), [f, setF] = useState({ name: '', mobile: '', password: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const bind = (k) => ({ id: `acc-${k}`, value: f[k], onInput: (e) => setF({ ...f, [k]: e.currentTarget.value }) });
+  // The open site has nowhere to keep an account, so it asks for a name and never for a number or password.
+  if (api.open) return <form class="form" onSubmit={async (e) => {
+    e.preventDefault(); setErr('');
+    if (f.name.trim().length < 2) return setErr('Please enter your name.');
+    await api.register({ name: f.name }); await app.refresh(); done();
+  }}><label>Your name<input {...bind('name')} autocomplete="name" required minLength="2" maxLength="60" /></label>
+    {err && <p class="error" role="alert">{err}</p>}<button class="btn">Sign in</button><p class="muted">Your name, answers and results are saved on this device only.</p></form>;
   return <form class="form" onSubmit={async (e) => {
     e.preventDefault(); setErr('');
     if (mode === 'new' && f.password.length < 8) return setErr('Choose a password of at least 8 characters.');
@@ -30,7 +37,9 @@ export function AccountForm({ done }) {
 
 export function Login({ back }) {
   const paper = back[0] === 'test';
-  return <main class="enter"><section><h1>{paper ? 'One step before your paper' : 'Your account'}</h1><p>{paper ? 'Make a free account so your answers and result are saved. Your paper opens next.' : 'Your mocks, slots and results stay with your mobile number.'}</p><AccountForm done={() => go(...(back.length ? back : ['my']))} /></section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
+  useEffect(() => { if (api.site) location.href = [api.site, 'login', ...back.map(encodeURIComponent)].join('/'); }, []);
+  if (api.site) return <main class="wrap pad"><p class="muted" role="status">Opening sign-in</p></main>;
+  return <main class="enter"><section><h1>{paper ? 'One step before your paper' : api.open ? 'Sign in' : 'Your account'}</h1><p>{api.open ? (paper ? 'Sign in to start. Your paper opens next.' : 'Sign in to start papers and see your results.') : paper ? 'Make a free account so your answers and result are saved. Your paper opens next.' : 'Your mocks, slots and results stay with your mobile number.'}</p><AccountForm done={() => go(...(back.length ? back : ['my']))} /></section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
 }
 
 function away(ms) {
@@ -95,12 +104,12 @@ function Retry({ i, lang }) {
 const mail = brand.supportEmail ? <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a> : 'the support address, which will be shown here before the site opens';
 const pages = {
   how: ['How it works', <>
-    <h2>Before the paper</h2><p>{api.open ? 'Pick an exam and start a free set at once, or book a slot. Everything here is free and needs no account.' : 'Buy a mock, then start it at once or book a slot. You can move your slot any time.'}</p>
+    <h2>Before the paper</h2><p>{api.open ? 'Pick an exam and start a free set at once, or book a slot. The sets are free. You sign in with your name first.' : 'Buy a mock, then start it at once or book a slot. You can move your slot any time.'}</p>
     <h2>During the paper</h2><p>The paper opens in its own full-screen window. Press Esc to leave full screen. The clock keeps running, as it would in the exam hall, and your result shows how often you left. A website cannot switch off notifications from your phone or computer, so turn on Do Not Disturb before you begin.</p><p>Your answers are saved as you go. If your internet or power fails, open the paper again and continue with the time that is left.</p>
     <h2>After the paper</h2><p>You see your marks, the time you spent, and a worked answer for each question. Where we have checked it, we also name a book, or a year in which a similar type of question came.{!api.open && ' If an answer looks wrong to you, report it from the same page.'}</p></>],
   refunds: ['Refunds', <><p>If you paid and the mock did not open in your account within 24 hours, or you were charged twice, you get a full refund to the same payment method.</p><p>If a paper has a fault that stops you from finishing it, write to us within 7 days and choose a refund or another paper.</p><p>Once you have started a paper without a fault, it cannot be refunded.</p></>],
   terms: ['Terms', <><p>{brand.name} {api.open ? 'gives free practice sets' : 'sells practice papers'}. They follow the published pattern of each exam. Unless a question or paper names the official paper it came from, it is written by us for practice. We are not connected with any exam body, and we do not promise a score, a rank or a job.</p><p>{api.open ? 'The sets are' : 'Your purchase is'} for your own use. Please do not copy, share or resell the questions.</p>{!api.open && <p>You are responsible for the details you give and for keeping your password private.</p>}</>],
-  privacy: ['Privacy', api.open ? <><p>There is no account here, and we do not ask for your name, mobile number or payment details.</p><p>Your answers, booked slots and results and your cart are saved only in this browser. If you clear your browser data or change device, they are gone.</p><p>During a paper, the page notes when you leave the full-screen window, to show it in your result. It does not use your camera, microphone or screen.</p><p>The page is hosted on GitHub, which may record visits, such as your IP address, under its own privacy policy.</p></> : <><p>We keep your name, mobile number, purchases, booked slots and answers, so that your papers and results work. Your password is stored in scrambled form.</p><p>Payments are handled by the payment company. We never see or keep your card or UPI PIN.</p><p>During a paper we note when you leave the full-screen window. We do not use your camera, microphone or screen.</p><p>We do not sell your details. To have your account deleted, write to {mail}.</p></>],
+  privacy: ['Privacy', api.open ? <><p>You sign in with your name only. We do not ask for your mobile number, a password or payment details.</p><p>Your name, answers, booked slots and results and your cart are saved only in this browser. If you clear your browser data or change device, they are gone.</p><p>During a paper, the page notes when you leave the full-screen window, to show it in your result. It does not use your camera, microphone or screen.</p><p>The page is hosted on GitHub, which may record visits, such as your IP address, under its own privacy policy.</p></> : <><p>We keep your name, mobile number, purchases, booked slots and answers, so that your papers and results work. Your password is stored in scrambled form.</p><p>Payments are handled by the payment company. We never see or keep your card or UPI PIN.</p><p>During a paper we note when you leave the full-screen window. We do not use your camera, microphone or screen.</p><p>We do not sell your details. To have your account deleted, write to {mail}.</p></>],
   contact: ['Contact', <><p>Write to {mail}. Include your mobile number and the name of the paper.</p>{brand.legalName && <p>{brand.legalName}<br />{brand.address}</p>}</>],
 };
 export function Help({ page }) { const [title, body] = pages[page] || pages.how; return <main class="wrap pad read"><h1>{title}</h1>{body}</main>; }

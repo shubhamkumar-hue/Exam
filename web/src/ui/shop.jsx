@@ -11,7 +11,7 @@ import { Busy, Dialog } from './parts.jsx';
 export function Shop({ step, mocks, set }) {
   const app = useApp();
   const close = () => set(null);
-  if (!app.me.user) return <Dialog title="First, your account" onClose={close}><p>Your mocks and results are kept against your mobile number.</p><AccountForm done={() => {}} /></Dialog>;
+  if (!app.me.user) return <Dialog title={api.open ? 'Sign in first' : 'First, your account'} onClose={close}>{!api.open && <p>Your mocks and results are kept against your mobile number.</p>}<AccountForm done={() => {}} /></Dialog>;
   return step === 'pay' ? <Pay mocks={mocks} close={close} next={() => set({ step: 'plan', mocks: [mocks[0]], bought: mocks.length })} /> : <Plan mock={mocks[0]} close={close} />;
 }
 

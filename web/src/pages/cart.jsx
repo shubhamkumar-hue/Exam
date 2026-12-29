@@ -27,7 +27,7 @@ export function Cart() {
   </section>
   <aside class="total"><h2>Total</h2><ul class="bill"><li><span>{count(cart.length, 'full mock')}</span><span>{rupees(full)}</span></li>{full > amount && <li class="saved"><span>Pack saving</span><span>−{rupees(full - amount)}</span></li>}<li class="sum"><span>You pay</span><span>{rupees(amount)}</span></li></ul>
     <p class="muted">{perQuestion(amount, cart.reduce((n, m) => n + m.questions, 0))}. Pay once by UPI, no subscription. Sit each paper as often as you like.</p>
-    {!api.open ? <button class="btn" onClick={() => app.buy(cart)}>{app.me.user ? `Pay ${rupees(amount)}` : 'Create account and pay'}</button> : api.site ? <a class="btn" href={`${api.site}/cart?add=${cart.map((m) => m.id).join(',')}`}>Create account and pay {rupees(amount)}</a> : <p class="opens">Accounts and UPI payment open here soon. Your cart is saved in this browser until then.</p>}
+    {!api.open ? <button class="btn" onClick={() => app.buy(cart)}>{app.me.user ? `Pay ${rupees(amount)}` : 'Create account and pay'}</button> : api.site ? <a class="btn" href={`${api.site}/cart?add=${cart.map((m) => m.id).join(',')}`}>Create account and pay {rupees(amount)}</a> : <p class="opens">UPI payment opens here soon. Your cart is saved in this browser until then.</p>}
   </aside>
     {near.length > 0 && <div class="more"><h2>{short > 0 ? `Add ${short} more and ${BUNDLE_OFF * 100}% comes off everything` : 'Add another at 20% off'}</h2>
       <ul class="mocks lines">{near.map((m) => <li key={m.id}><div><strong>{paperName(app.exam(m.exam_id), m)}</strong><span>{count(m.questions, 'question')}, {m.duration_min} minutes</span></div><b>{rupees(m.price)}</b><AddButton small mocks={[m]} /></li>)}</ul>

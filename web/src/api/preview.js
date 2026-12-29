@@ -18,7 +18,7 @@ const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times
 
 export const api = {
   preview: true,
-  // The open site has free sets only and no accounts. Results stay in the student's own browser.
+  // The open site has free sets only. Sign-in is a name kept in the student's own browser, until the real site has an address.
   open,
   /** The address of the real site, once it has one. The cart is paid for there. */
   site: (import.meta.env.VITE_SITE_URL || '').replace(/\/$/, ''),
@@ -34,9 +34,9 @@ export const api = {
   },
   async me() {
     for (const a of mem.attempts) if (!a.submitted && a.ends < Date.now()) { try { finish(a, await find(a.mock_id), a.ends); } catch {} }
-    return { user: open ? { name: 'Student' } : mem.user, owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
+    return { user: open && api.site ? null : mem.user, owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
   },
-  async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', mobile: String(mobile) }; keep(); },
+  async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', ...(!open && { mobile: String(mobile) }) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
   async logout() { mem.user = null; keep(); },
   async buy(mocks) {

@@ -20,7 +20,7 @@ export function Home() {
   return <main class="home">
     <section class="hero"><Dawn><Student /></Dawn><div class="wrap"><div class="say">
       <h1 lang="hi-Latn">Subah 5 baje, <span>sabse aage.</span></h1>
-      <p>Mock tests that follow your exam's real topic weightage. {api.open ? 'Pick your exam and start a free set now. No account needed.' : 'Pick your exam and start with a free set made only for you.'}</p>
+      <p>Mock tests that follow your exam's real topic weightage. {api.open ? 'Pick your exam, sign in and start a free set now.' : 'Pick your exam and start with a free set made only for you.'}</p>
       <Finder /></div></div></section>
 
     <section class="wrap band" id="exams"><h2>Choose your exam</h2>
