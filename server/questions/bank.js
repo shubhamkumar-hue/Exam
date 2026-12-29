@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { kit } from './kit.js';
-import { mcq } from './util.js';
+import { mcq, rng } from './util.js';
 
 const loadModule = createRequire(import.meta.url);
 /** Exams that share a level and style of question. */
@@ -29,6 +29,13 @@ const fixed = (v) => (r, n) => mcq(r, n, { ...v, wrong: v.wrong.slice(0, Math.ma
 export const bankKit = { ...kit, fixed };
 export const examsOf = (item) => [...new Set(item.for.flatMap((b) => BANDS[b] || [b]))];
 
+/** A written question says the same thing every time, though its lines may be shuffled. A rule gives new numbers. */
+function isWritten(item) {
+  const says = (seed) => { const m = makeOwn(item, rng(seed), 4) || { questions: [] }; return JSON.stringify([m.group?.text?.en, m.group?.table, m.group?.svg, ...m.questions.flatMap((q) => [q.text.en, q.svg, q.options?.[q.answer]?.en ?? q.answer])]).toLowerCase().match(/[a-z]+|\d/g)?.sort().join(' '); };
+  const first = says('a');
+  return first === says('b') && first === says('c');
+}
+
 /** Reads the bank. Files whose name starts with "lib-" only hold shared helpers. */
 export function loadBank(dir) {
   const own = path.join(dir, 'own'), items = [], errors = [], ids = new Set();
@@ -44,7 +51,7 @@ export function loadBank(dir) {
       if (!Array.isArray(it.for) || !it.for.length) wrong.push('needs "for"');
       if (typeof it.make !== 'function') wrong.push('needs make()');
       ids.add(it.id);
-      if (wrong.length) errors.push(`${f} ${it.id}: ${wrong.join(', ')}`); else items.push({ ...it, file: f });
+      if (wrong.length) errors.push(`${f} ${it.id}: ${wrong.join(', ')}`); else { let once; items.push({ ...it, file: f, get once() { return (once ??= isWritten(it)); } }); }
     }
   }
   return { items, errors };
@@ -96,7 +103,7 @@ export function fromMocks(dir, exams) {
       const section = exam.sections.find((x) => x.id === s.id), add = (id, qs, group) => {
         if (!section || qs.some((q) => q.past_year)) return;
         const kind = m.exam_id === 'clat-ug' ? `clat-${s.id}` : kindOfTopic(qs[0].topic, s.id, exam);
-        if (kind) out.push({ id: id, kind, level: qs[0].difficulty || 'medium', for: [m.exam_id], file: f, make: () => (group ? { group, questions: qs } : qs[0]) });
+        if (kind) out.push({ id: id, kind, level: qs[0].difficulty || 'medium', for: [m.exam_id], file: f, once: true, make: () => (group ? { group, questions: qs } : qs[0]) });
       };
       for (const q of s.questions) if (!q.group_id) add(q.id, [q]);
       for (const g of s.groups || []) add(`${m.id}-${g.id}`, s.questions.filter((q) => q.group_id === g.id), { title: g.title, text: g.text, table: g.table, svg: g.svg });

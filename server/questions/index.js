@@ -1,6 +1,7 @@
 // Puts a question set together for one student, in the proportions the exam uses.
 // The mix: 20% of the question types from the latest paper, 10% from the one before, 10% from older ones, the rest our own.
 // Past types come from pattern files and always carry new numbers or facts. No past question is copied.
+import crypto from 'node:crypto';
 import { rng } from './util.js';
 import { maths, dataSet } from './maths.js';
 import { reasoning, seating } from './reasoning.js';
@@ -10,10 +11,17 @@ import { kindsFor, makeOwn } from './bank.js';
 
 export const FREE_SIZE = 25, FREE_SETS = 3;
 export const freeId = (examId, no) => `free-${no}-${examId}`;
-const keyOf = (q, group) => q.text.en + (group || (q.options[q.answer]?.en ?? q.answer));
+/** The words, numbers and signs of a text in a fixed order, so the same question with its lines or list shuffled still counts as the same. */
+const same = (text) => (String(text).toLowerCase().match(/[a-z]+|\d+(?:\.\d+)?|[^\sa-z\d.,;:'"?!()|-]/g) || []).sort().join(' ');
+const keyOf = (q, group = '') => group + same(`${q.text.en} ${q.options?.[q.answer]?.en ?? q.answer}`) + (q.svg || '');
+const groupKey = (g) => `set:${same(`${g.text?.en || ''} ${JSON.stringify(g.table || '')}`)}${g.svg || ''}`;
 /** What a set already asked, so the student's next set can avoid it. */
 export const asked = (set) => set.sections.flatMap((s) => [...s.questions.filter((q) => !q.group_id).map((q) => keyOf(q)), ...s.groups.map(groupKey)]);
-const groupKey = (g) => `set:${g.text?.en || ''}${JSON.stringify(g.table || '')}`;
+/** One question goes to this many students before any other choice is used up. */
+export const SHARED_BY = 10;
+const mark = (key) => `q:${crypto.createHash('sha1').update(key).digest('base64url').slice(0, 14)}`;
+/** What to count when a set is given out: each question or passage in it, and the bank items they came from. */
+export const tally = (set) => [...new Set([...asked(set).map(mark), ...set.sections.flatMap((s) => s.questions.map((q) => q.bank)).filter(Boolean)])];
 /** How many questions follow the types of each past year, newest first, and how many are our own. */
 export function mixOf(mock) {
   const n = {}, all = mock.sections.flatMap((s) => s.questions);
@@ -85,13 +93,21 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
     return { s, mine, parts, groups: [], got: [], left: () => parts.reduce((a, p) => a + p.left, 0) };
   });
 
+  /** Runs a rule a few times and keeps the version fewest students have had. */
+  const count = (made) => (made.group ? uses.get(mark(groupKey(made.group))) : Math.max(0, ...made.questions.map((q) => uses.get(mark(keyOf(q))) || 0))) || 0;
+  const seen = (made) => (made.group ? used.has(groupKey(made.group)) : made.questions.every((q) => used.has(keyOf(q))));
+  const freshest = (make) => {
+    let best = null, low = Infinity;
+    for (let t = 0; t < 8 && low > 0; t++) { const made = make(); if (!made || seen(made)) continue; const x = count(made); if (x < low) { low = x; best = made; } }
+    return best && { ...best, had: low };
+  };
   /** Adds one question, or a group of them, to a part of a section. */
-  const add = (sec, part, list, group, own) => {
+  const add = (sec, part, list, group) => {
     let gid = null;
     if (group) { if (used.has(groupKey(group))) return 0; used.add(groupKey(group)); gid = `g${sec.groups.length + 1}-${sec.s.id}`; sec.groups.push({ ...group, id: gid }); }
     let added = 0;
     for (const q of list) {
-      const key = keyOf(q, gid && own ? gid : '');
+      const key = keyOf(q, gid || '');
       if (used.has(key)) continue;
       used.add(key); sec.got.push({ part: sec.parts.indexOf(part), q: { ...q, group_id: gid, marks: sec.s.marks_per_q, negative: q.type === 'numeric' ? 0 : sec.s.negative } }); added++;
     }
@@ -99,12 +115,14 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
     return added;
   };
   /** Uses one pattern if its section has room, first in its own topic, then (loose) in the topic with most room. */
-  const usePattern = (p, most, loose) => {
+  const usePattern = (p, most, loose, open = true) => {
     const sec = plan.find((x) => x.s.id === p.section);
     if (!sec) return 0;
     const part = sec.parts.find((x) => (x.label === null || x.label === p.area) && x.left > 0) || (loose && [...sec.parts].sort((a, b) => b.left - a.left).find((x) => x.left > 0));
     if (!part) return 0;
-    const made = fromPattern(p, r, n, exam.name), room = Math.min(most, loose || made?.group ? sec.left() : part.left);
+    const made = freshest(() => fromPattern(p, r, n, exam.name));
+    if (made && !open && made.had >= SHARED_BY) return 0;
+    const room = Math.min(most, loose || made?.group ? sec.left() : part.left);
     if (!made || (made.group && room < Math.min(2, made.questions.length))) return 0;
     const got = add(sec, part, made.questions.slice(0, room), made.group);
     // A passage can be longer than its topic's share. Take the rest from the topics with most room.
@@ -120,20 +138,20 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
   for (const [age, share] of Object.entries(RECIPE)) {
     let left = Math.min(Math.round(size * share), share40 - spent);
     spent += left;
-    for (const loose of [false, false, true, true]) for (const p of r.shuffle(ages[age]).sort((a, b) => needy(b) - needy(a))) { if (left < 1) break; left -= usePattern(p, left, loose); }
+    for (const [loose, open] of [[false], [false], [true], [true], [false, true], [true, true]]) for (const p of r.shuffle(ages[age]).sort((a, b) => needy(b) - needy(a))) { if (left < 1) break; left -= usePattern(p, left, loose, !!open); }
   }
 
-  // Our own bank next: the kind this topic has least of, at the level the paper still needs, and the question fewest students have had.
+  // Our own bank next: the kind this topic has least of, at the level the paper still needs, and the written question fewest students have had.
   const did = new Set(), have = { easy: 0, medium: 0, hard: 0 };
   const draw = (sec, part, kinds) => {
     const n4 = {}, items = r.shuffle(bank.filter((b) => kinds.includes(b.kind)));
     for (let t = 0; part.left > 0 && t < 400; t++) {
-      const total = have.easy + have.medium + have.hard + 1, score = (b) => (n4[b.kind] || 0) * 10 + Math.max(0, have[b.level] / total - LEVELS[b.level]) * 40 + (uses.get(b.id) || 0) * 3;
+      const total = have.easy + have.medium + have.hard + 1, score = (b) => (n4[b.kind] || 0) * 10 + Math.max(0, have[b.level] / total - LEVELS[b.level]) * 40 + (b.once ? (uses.get(b.id) || 0) * 3 + ((uses.get(b.id) || 0) >= SHARED_BY ? 300 : 0) : (uses.get(b.id) || 0) * 0.2);
       let best = null, low = Infinity;
       for (const b of items) if (!did.has(b.id)) { const x = score(b); if (x < low) { low = x; best = b; } }
       if (!best) break;
       did.add(best.id);
-      const made = makeOwn(best, r, n);
+      const made = best.once ? makeOwn(best, r, n) : freshest(() => makeOwn(best, r, n));
       if (!made || (made.group && part.left < Math.min(3, made.questions.length)) || made.questions.some((q) => q.type === 'mcq' && q.options.length !== n)) continue;
       const got = add(sec, part, made.questions.slice(0, part.left), made.group);
       if (got) { n4[best.kind] = (n4[best.kind] || 0) + got; have[best.level] += got; }
@@ -158,7 +176,7 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
       if (typeof make === 'string') {
         for (let t = 0; t < 60 && part.left >= 2; t++) {
           const set = (make === 'data' ? dataSet : seating)(r, n, Math.min(4, part.left));
-          if (set?.questions.length >= 2) add(sec, part, set.questions, set.group, true);
+          if (set?.questions.length >= 2) add(sec, part, set.questions, set.group);
         }
         make = make === 'data' ? arithmetic : R('ranking', 'direction');
       }

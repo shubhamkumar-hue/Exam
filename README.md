@@ -41,6 +41,16 @@ Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in 
 4. Under **Authorised JavaScript origins**, add `http://localhost`, `http://localhost:3000` and the real address of the site. No redirect address is needed.
 5. Copy the **Client ID** into `.env` as `GOOGLE_CLIENT_ID=...` and restart. The client secret is not used: do not store it here.
 
+## Question bank and sharing
+
+Questions live in `CONTENT_DIR/own/*.mjs`, outside git. An exam with `"full_mocks": 2` in `exams.json` sells two mocks, and each student gets a paper of their own.
+
+- One student never gets a question twice, even if its lines or options come in another order.
+- The questions and past types fewest students have had go out first. Ten students per question is the target (`SHARED_BY` in `server/questions/index.js`). It is a target, not a promise: when a topic has nothing fresher left, its questions go to more students.
+- `npm run check-bank -- <file> --show` checks one bank file. `npm run find-repeats` lists questions that ask the same thing.
+- `npm run check-capacity -- <exam id> <students> <mocks each>` plays a class of students through an exam and shows how many share a question. Run it before raising `full_mocks`.
+- Restart the server after changing the bank.
+
 ## Leaderboard and feedback
 
 - The board covers the last 30 days: up to 70 points for marks and up to 30 for days practised. It needs 3 counted papers.

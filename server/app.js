@@ -5,7 +5,7 @@ import express from 'express';
 import { attemptLength, buildResult, cleanState, mark, priceFor, publicPaper, sectionWindows, allQuestions } from '../shared/engine.js';
 import QRCode from 'qrcode';
 import { catalogue } from './content.js';
-import { asked, buildFull, buildSet, FREE_SETS } from './questions/index.js';
+import { tally, asked, buildFull, buildSet, FREE_SETS } from './questions/index.js';
 import { checkPassword, cleanMobile, hashPassword, limiter, sessions } from './auth.js';
 import { googleUser } from './google.js';
 import { BOARD, feedback, points, streak, summary } from '../shared/progress.js';
@@ -74,11 +74,11 @@ export function createApp({ db, content, config, provider }) {
     if (!exam) return null;
     // Everything this student has had before, in any exam.
     const avoid = db.all('SELECT body FROM papers WHERE user_id = ?', userId).flatMap((p) => asked(JSON.parse(p.body)));
-    const uses = new Map(db.all('SELECT item, n FROM bank_uses').map((x) => [x.item, x.n]));
+    const uses = new Map(db.all("SELECT item, n FROM bank_uses WHERE n > 1 OR item NOT LIKE 'q:%'").map((x) => [x.item, x.n]));
     const set = (freeExam ? buildSet : buildFull)(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), bank: content.bank(exam.id), uses, id: mockId, title: freeExam ? `Free set ${no}` : listed.title, avoid });
     db.tx(() => {
       if (!db.run('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)', userId, mockId, JSON.stringify(set), Date.now()).changes) return;
-      for (const item of new Set(set.sections.flatMap((s) => s.questions.map((q) => q.bank)).filter(Boolean))) db.run('INSERT INTO bank_uses VALUES (?,1) ON CONFLICT (item) DO UPDATE SET n = n + 1', item);
+      for (const item of tally(set)) db.run('INSERT INTO bank_uses VALUES (?,1) ON CONFLICT (item) DO UPDATE SET n = n + 1', item);
     });
     return paperFor(userId, mockId);
   }

@@ -17,7 +17,8 @@
     "mix-mocks": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/mix-mocks.js",
     "check-bank": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-bank.js",
     "check-capacity": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/check-capacity.js",
-    "check-patterns": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-patterns.js"
+    "check-patterns": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-patterns.js",
+    "find-repeats": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/find-repeats.js"
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^6.0.0",
