@@ -25,11 +25,11 @@ export function byAge(patterns) {
 }
 
 const NOTE = 'Same type of question, with new numbers or facts.';
-/** Runs a pattern. Gives { group, questions } whether it is one question or a passage with several. */
+/** Runs a pattern. The source link stays in the private pattern file; students see the exam, the year and the type. Gives { group, questions } whether it is one question or a passage with several. */
 export function make(p, r, n, examName) {
   let out = null;
   for (let t = 0; !out && t < 25; t++) out = p.make(r, n);
   if (!out) return null;
-  const tag = (q) => ({ ...q, difficulty: q.difficulty || p.level || 'medium', past_year: { exam: examName, year: p.year, note: `${NOTE} ${p.note}`, url: p.url } });
+  const tag = (q) => ({ ...q, difficulty: q.difficulty || p.level || 'medium', past_year: { exam: examName, year: p.year, note: `${NOTE} ${p.note}` } });
   return out.questions ? { group: out.group, questions: out.questions.map(tag) } : { group: null, questions: [tag(out)] };
 }

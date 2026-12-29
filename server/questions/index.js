@@ -75,6 +75,8 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
     const parts = (exam.weightage || []).filter((w) => w.section === s.id).map((w) => ({ label: w.topic, weight: (w.min + w.max) / 2, make: writes ? makersFor(w.topic) : null }))
       .filter((p) => p.make || mine.some((x) => x.area === p.label));
     if (!parts.length) parts.push({ label: null, weight: 1, make: writes ? sections[s.id] || general : null });
+    // A weightage that only says "passages" still leaves us our own kinds of question for the section.
+    if (writes && sections[s.id] && !parts.some((p) => p.make)) for (const p of parts) p.make = sections[s.id];
     if (home[exam.id]) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
     split(counts[si], parts.map((p) => p.weight)).forEach((left, i) => { parts[i].left = left; });
     return { s, mine, parts, groups: [], got: [], left: () => parts.reduce((a, p) => a + p.left, 0) };
@@ -145,7 +147,11 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
     for (const area of [true, false]) for (let t = 0; t < 3; t++) for (const p of r.shuffle(sec.mine)) { const part = sec.parts.find((x) => x.left > 0 && (!area || x.label === p.area)); if (part) usePattern(p, part.left, !area); }
     const rest = sec.parts.map((p) => p.make).filter(Array.isArray).flat();
     for (const part of sec.parts) write(part, rest, 400);
+    sec.write = write; sec.rest = rest;
   }
+  // A section that ran out of unseen passages hands its places to a section we can write for.
+  let owed = plan.reduce((a, x) => a + x.left(), 0);
+  for (const sec of r.shuffle(plan.filter((x) => x.rest.length))) { if (owed < 1) break; const part = sec.parts[0], had = part.left; part.left = owed; sec.write(part, sec.rest, 400); owed = part.left; part.left = had; }
 
   const built = plan.filter((x) => x.got.length).map(({ s, groups, got }) => {
     const questions = got.sort((a, b) => a.part - b.part).map((x) => x.q);
