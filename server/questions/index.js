@@ -108,9 +108,14 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
   };
 
   const ages = byAge(patterns);
+  // Topics we cannot write ourselves, such as current affairs, get their past types first.
+  const needy = (p) => plan.some((x) => x.s.id === p.section && x.parts.some((y) => y.label === p.area && !y.make));
+  const share40 = Math.round(size * Object.values(RECIPE).reduce((a, b) => a + b, 0));
+  let spent = 0;
   for (const [age, share] of Object.entries(RECIPE)) {
-    let left = Math.round(size * share);
-    for (const loose of [false, false, true, true]) for (const p of r.shuffle(ages[age])) { if (left < 1) break; left -= usePattern(p, left, loose); }
+    let left = Math.min(Math.round(size * share), share40 - spent);
+    spent += left;
+    for (const loose of [false, false, true, true]) for (const p of r.shuffle(ages[age]).sort((a, b) => needy(b) - needy(a))) { if (left < 1) break; left -= usePattern(p, left, loose); }
   }
 
   for (const sec of plan) {
