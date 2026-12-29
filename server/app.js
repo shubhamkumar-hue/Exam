@@ -76,7 +76,10 @@ export function createApp({ db, content, config, provider }) {
     db.tx(() => {
       const now = Date.now();
       if (!db.run("UPDATE orders SET status = 'paid', payment = ?, paid = ? WHERE id = ? AND status <> 'paid'", payment, now, order.id).changes) return;
-      for (const m of JSON.parse(order.mocks)) db.run('INSERT OR IGNORE INTO entitlements VALUES (?,?,?,?)', order.user_id, m, order.id, now);
+      for (const m of JSON.parse(order.mocks)) {
+        db.run('INSERT OR IGNORE INTO entitlements VALUES (?,?,?,?)', order.user_id, m, order.id, now);
+        db.run('DELETE FROM carts WHERE user_id = ? AND mock_id = ?', order.user_id, m);
+      }
     });
   }
 
@@ -114,6 +117,7 @@ export function createApp({ db, content, config, provider }) {
     res.json({
       user: { name: u.name, mobile: u.mobile, admin: isAdmin(u) },
       owned: db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id),
+      cart: db.all('SELECT mock_id FROM carts WHERE user_id = ? ORDER BY created, mock_id', u.id).map((r) => r.mock_id),
       schedules: Object.fromEntries(db.all('SELECT mock_id, at FROM schedules WHERE user_id = ?', u.id).map((r) => [r.mock_id, r.at])),
       attempts: db.all('SELECT id, mock_id, started, ends, submitted, score, max, first FROM attempts WHERE user_id = ? ORDER BY started DESC LIMIT 200', u.id),
       checking: db.all("SELECT id, mocks, amount, payment utr FROM orders WHERE user_id = ? AND provider = 'upi' AND status = 'review' ORDER BY created DESC", u.id).map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
@@ -148,12 +152,26 @@ export function createApp({ db, content, config, provider }) {
 
   app.post('/api/logout', (req, res) => { auth.end(req, res); res.json({ ok: true }); });
 
+  /** The cart is kept with the account, so it is the same on every device. */
+  app.put('/api/cart', (req, res) => {
+    const u = need(req), ids = [...new Set(Array.isArray(req.body?.mocks) ? req.body.mocks.map(String) : [])].slice(0, 100);
+    const mocks = ids.map((m) => content.mock(m)).filter((m) => m && !owns(u, m));
+    db.tx(() => {
+      db.run('DELETE FROM carts WHERE user_id = ?', u.id);
+      mocks.forEach((m, i) => db.run('INSERT INTO carts VALUES (?,?,?)', u.id, m.id, i));
+    });
+    res.json({ cart: mocks.map((m) => m.id) });
+  });
+
   app.post('/api/orders', async (req, res) => {
     const u = need(req);
     if (!provider) throw new Oops(503, 'Payments are not open yet.');
     const ids = [...new Set(Array.isArray(req.body?.mocks) ? req.body.mocks.map(String) : [])].slice(0, 100);
-    const mocks = ids.map((m) => needMock(m, u)).filter((m) => !owns(u, m));
-    if (!mocks.length) throw new Oops(409, 'You already own this.');
+    const wanted = ids.map((m) => needMock(m, u)).filter((m) => !owns(u, m));
+    if (!wanted.length) throw new Oops(409, 'You already own this.');
+    const checking = new Set(db.all("SELECT mocks FROM orders WHERE user_id = ? AND status = 'review'", u.id).flatMap((o) => JSON.parse(o.mocks)));
+    const mocks = wanted.filter((m) => !checking.has(m.id));
+    if (!mocks.length) throw new Oops(409, 'We are already checking your payment for this. Please do not pay again.');
     const prices = mocks.map((m) => content.exam(m.exam_id)?.price_inr);
     if (prices.some((p) => !(p > 0))) throw new Oops(409, 'This mock has no price yet.');
     const amount = priceFor(prices).amount * 100, orderId = id();

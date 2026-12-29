@@ -158,3 +158,19 @@ test('upi: a mock opens only after an admin approves the reference', async (t) =
   assert.deepEqual((await c('GET', '/api/me')).body.owned, ['paid-01']);
   assert.equal((await admin('GET', '/api/admin')).body.revenue.all, 20);
 });
+
+test('the cart stays with the account, and empties when the mocks are paid for', async (t) => {
+  const s = await site('upi'); t.after(s.close);
+  const c = s.client(), other = s.client(), admin = s.client();
+  assert.equal((await c('PUT', '/api/cart', { mocks: ['paid-01'] })).status, 401);
+  await join(c); await joinAdmin(s, admin);
+  assert.deepEqual((await c('PUT', '/api/cart', { mocks: ['paid-01', 'paid-01', 'no-such', free.id] })).body.cart, ['paid-01']);
+  await other('POST', '/api/login', { mobile: '9876543210', password: 'long-enough' });
+  assert.deepEqual((await other('GET', '/api/me')).body.cart, ['paid-01']);
+  const o = await c('POST', '/api/orders', { mocks: ['paid-01'] });
+  assert.equal((await c('POST', `/api/orders/${o.body.id}/utr`, { utr: '412345678901' })).status, 200);
+  assert.equal((await c('POST', '/api/orders', { mocks: ['paid-01'] })).status, 409, 'nobody pays twice while a payment is being checked');
+  assert.equal((await admin('POST', `/api/admin/orders/${o.body.id}/approve`)).status, 200);
+  const me = (await other('GET', '/api/me')).body;
+  assert.deepEqual(me.owned, ['paid-01']); assert.deepEqual(me.cart, []);
+});

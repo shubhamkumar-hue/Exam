@@ -36,7 +36,7 @@ The mock papers are not in this repository, because they hold the answers. Keep 
 - `shared/engine.js`: section timing, marking and content checks. Used by the server and the preview.
 - `server/`: accounts, orders, attempts, results. Answers never leave the server before a paper is submitted.
 - `web/src/`: the pages. `themes.js` holds each exam category's colour tag.
-- `npm run build:demo` makes the open site in `docs/` for GitHub Pages: no accounts, no payments, results stay in the browser. It holds the exam list and three free sets for every exam, and refuses any question that is in a paid mock.
+- `npm run build:demo` makes the open site in `docs/` for GitHub Pages: no accounts, no payments, results stay in the browser. It holds the exam list and three free sets for every exam, and the names and prices of the paid mocks, never their questions. Set `VITE_SITE_URL` to the address of the real site and its cart checks out there.
 - `npm run build:preview` makes a version that runs in one browser with no server. It needs a `content.json` beside it, and it does contain the answers, so never use it as the live site.
 
 A new or changed content file goes live within a few seconds. A paper that fails the checks stays off the site and is listed on the Sales page. Prices come from `price_inr` in `exams.json`.

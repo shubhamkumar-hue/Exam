@@ -22,8 +22,11 @@ if (leaks.length || mocks.some((m) => m.free !== true)) throw new Error(`The dem
 
 const exams = store.exams().map(({ notes, sources, ...e }) => {
   const seen = store.patterns(e.id);
-  return { ...e, sources: (sources || []).slice(0, 1).map((s) => ({ checked: s.checked })), patterns: seen.length, pattern_years: [...new Set(seen.map((p) => p.year))].sort((a, b) => b - a), full_mocks: paid.filter((m) => m.exam_id === e.id).length };
+  return { ...e, sources: (sources || []).slice(0, 1).map((s) => ({ checked: s.checked })), patterns: seen.length, pattern_years: [...new Set(seen.map((p) => p.year))].sort((a, b) => b - a) };
 });
-fs.writeFileSync(path.join(config.root, 'docs/content.json'), JSON.stringify({ exams, mocks }));
+// The shop window: names and sizes of the paid mocks, never a question.
+const count = (m, f) => m.sections.reduce((n, s) => n + s.questions.reduce((a, q) => a + f(q), 0), 0);
+const listed = paid.map((m) => ({ id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: false, questions: count(m, () => 1), marks: count(m, (q) => q.marks) }));
+fs.writeFileSync(path.join(config.root, 'docs/content.json'), JSON.stringify({ exams, mocks, listed }));
 fs.writeFileSync(path.join(config.root, 'docs/.nojekyll'), '');
 console.log(`Demo ready in docs: ${exams.length} exams, ${mocks.length} free sets, ${mocks.reduce((n, m) => n + m.sections.reduce((a, s) => a + s.questions.length, 0), 0)} questions, none from paid mocks`);

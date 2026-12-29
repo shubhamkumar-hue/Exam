@@ -4,16 +4,26 @@ import '@fontsource-variable/anek-latin/standard.css';
 import '@fontsource-variable/anek-devanagari/wght.css';
 import './styles.css';
 import { api } from '#api';
-import { App, go, href, useRoute } from './lib.jsx';
+import { App, go, href, store, useRoute } from './lib.jsx';
 import { Footer, Header, State } from './ui/parts.jsx';
 import { Shop } from './ui/shop.jsx';
 import { themeOf } from './themes.js';
 import { Home, Exams, Category, Exam } from './pages/store.jsx';
 import { Login, My, Mistakes, Help, Admin } from './pages/account.jsx';
+import { Cart } from './pages/cart.jsx';
 import { Test } from './pages/test.jsx';
 import { Result } from './pages/result.jsx';
 
-const guest = { user: null, owned: [], schedules: {}, attempts: [] };
+const guest = { user: null, owned: [], cart: [], schedules: {}, attempts: [] };
+const CART = 'pb-cart';
+const unique = (a) => [...new Set(a)];
+/** What was put in the cart before logging in moves into the account. */
+async function loadMe() {
+  const m = { ...guest, ...(await api.me()) }, here = store.get(CART) || [];
+  if (!m.user) return { ...m, cart: here };
+  if (here.length) { m.cart = (await api.cart(unique([...m.cart, ...here]))).cart; store.del(CART); }
+  return m;
+}
 
 function Site() {
   const route = useRoute();
@@ -21,16 +31,28 @@ function Site() {
   const [me, setMe] = useState(guest);
   const [shop, setShop] = useState(null);
 
-  const load = useCallback(() => { setCat({ loading: true }); Promise.all([api.catalogue(), api.me()]).then(([c, m]) => { setMe({ ...guest, ...m }); setCat({ data: c }); }, (error) => setCat({ error })); }, []);
-  const refresh = useCallback(() => api.me().then((m) => setMe({ ...guest, ...m })), []);
+  const load = useCallback(() => { setCat({ loading: true }); Promise.all([api.catalogue(), loadMe()]).then(([c, m]) => { setMe(m); setCat({ data: c }); }, (error) => setCat({ error })); }, []);
+  const refresh = useCallback(() => loadMe().then(setMe), []);
   useEffect(load, []);
   // The paper runs in its own window; this window catches up when it closes.
   useEffect(() => { const f = () => document.visibilityState === 'visible' && refresh().catch(() => {}); addEventListener('focus', f); return () => removeEventListener('focus', f); }, []);
 
+  // While a payment is being checked, look again now and then, so the mock opens without a reload.
+  const waiting = !!me.checking?.length;
+  useEffect(() => { if (!waiting) return; const t = setInterval(() => document.visibilityState === 'visible' && refresh().catch(() => {}), 20000); return () => clearInterval(t); }, [waiting]);
+
   const value = useMemo(() => {
     const c = cat.data || { exams: [], mocks: [] };
     const exam = (id) => c.exams.find((e) => e.id === id), mock = (id) => c.mocks.find((m) => m.id === id);
+    const setCart = async (ids) => {
+      setMe((m) => ({ ...m, cart: ids }));
+      if (!me.user) return store.set(CART, ids);
+      try { await api.cart(ids); } catch { await refresh().catch(() => {}); }
+    };
+    const busy = new Set((me.checking || []).flatMap((o) => o.mocks));
+    const cart = me.cart.map(mock).filter((m) => m && m.price > 0 && !me.owned.includes(m.id) && !busy.has(m.id));
     return {
+      cart, addToCart: (mocks) => setCart(unique([...me.cart, ...mocks.map((m) => m.id)])), dropFromCart: (m) => setCart(me.cart.filter((x) => x !== m.id)),
       me, exams: c.exams, mocks: c.mocks, payments: c.payments, exam, mock, refresh,
       themeFor: (mockId) => themeOf(exam(mock(mockId)?.exam_id)?.category),
       owns: (m) => m.free || me.owned.includes(m.id),
@@ -52,7 +74,7 @@ function Site() {
     {!bare && <Header route={route} />}
     <State s={{ ...cat, retry: load }}>{() =>
       !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
-      page === 'login' ? <Login back={route.slice(1)} /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes /> :
+      page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
       page === 'admin' && me.user?.admin ? <Admin /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
     </State>

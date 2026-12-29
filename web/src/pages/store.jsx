@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { api } from '#api';
 import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
 import { order, themeKey, themes, themeStyle } from '../themes.js';
-import { priceFor, BUNDLE_MIN } from '../../../shared/engine.js';
+import { priceFor, BUNDLE_MIN, BUNDLE_OFF } from '../../../shared/engine.js';
 import { Dawn, Student } from '../ui/dawn.jsx';
 
 const useCategories = () => {
@@ -28,6 +28,8 @@ export function Home() {
       <Cards key={cat} exams={cats.filter((c) => !cat || c.key === cat).flatMap((c) => c.exams)} />
     </section>
 
+    <Offers />
+
     <section class="soft"><div class="wrap band mixrow rise"><div><h2>Study what your exam really asks</h2>
       <ol class="made">
         <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
@@ -35,6 +37,31 @@ export function Home() {
         <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. {api.open ? 'You can sit a set again any time.' : 'Your set stays saved, so you can sit it again.'}</p></li></ol></div>
       <Mix exams={exams} /></div></section>
   </main>;
+}
+
+/** "39 paise a question": the price in a size that is easy to weigh. */
+export const perQuestion = (price, questions) => { const p = Math.round((price * 100) / questions); return p < 100 ? `${p} paise a question` : `₹${(p / 100).toFixed(2)} a question`; };
+const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+const off = `${BUNDLE_OFF * 100}%`;
+
+export function AddButton({ mocks, children, small }) {
+  const app = useApp(), inCart = mocks.every((m) => app.cart.includes(m));
+  return inCart ? <Link class={`btn ghost${small ? ' small' : ''}`} to={['cart']}>In your cart</Link> : <button class={`btn${small ? ' small' : ''}`} onClick={() => app.addToCart(mocks)}>{children || 'Add to cart'}</button>;
+}
+
+/** Packs of every full mock in one field. The crossed price is what the same mocks cost one by one. */
+function Offers() {
+  const app = useApp(), open = (m) => m.price > 0 && !app.owns(m) && !app.me.checking?.some((o) => o.mocks.includes(m.id));
+  const packs = useCategories().map((c) => ({ ...c, list: app.mocks.filter((m) => open(m) && c.exams.some((e) => e.id === m.exam_id)) })).filter((c) => c.list.length >= BUNDLE_MIN);
+  const paid = app.mocks.filter(open);
+  if (!paid.length) return null;
+  const low = Math.min(...paid.map((m) => m.price));
+  return <section class="offers" id="full"><div class="wrap band"><h2>Sit the full paper before the real one</h2>
+    <p class="lead">Same number of questions, same clock, same negative marking. From {rupees(low)}, paid once. Try a free set first, then decide.</p>
+    {packs.length > 0 && <ul class="packs">{packs.map((c) => { const { full, amount } = priceFor(c.list.map((m) => m.price)), q = sum(c.list, (m) => m.questions); return <li key={c.key} style={themeStyle(c.key)}>
+      <h3>{c.name} pack</h3><p>{count(c.list.length, 'full mock')}, {q} questions: {c.exams.map((e) => [e, c.list.filter((m) => m.exam_id === e.id).length]).filter((x) => x[1]).map(([e, n]) => (n > 1 ? `${e.name} × ${n}` : e.name)).join(', ')}</p>
+      <div class="price"><b>{rupees(amount)}</b><s aria-label={`Bought one by one ${rupees(full)}`}>{rupees(full)}</s><em>You save {rupees(full - amount)}</em></div><small>{perQuestion(amount, q)}</small><AddButton mocks={c.list}>Add the pack</AddButton></li>; })}</ul>}
+    <p class="mixnote"><strong>Make your own pack.</strong> Put any {BUNDLE_MIN} full mocks in your cart, from any exams, and {off} comes off.</p></div></section>;
 }
 
 /** Name an exam, press Start. The shortest way from the first screen into a paper. */
@@ -65,7 +92,8 @@ function Cards({ exams }) {
   const app = useApp(), { mocks } = app, sit = useSit();
   return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.free), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
     <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.patterns > 0 && <p class="real">{e.patterns} question types from past papers</p>}</Link>
-    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{[sets.length && count(sets.length, 'free set'), paid.length && `${count(paid.length, 'full mock')} at ${rupees(e.price_inr)}`].filter(Boolean).join(', ')}</span></div></li>; })}</ul>;
+    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{count(sets.length, 'free set')}</span></div>
+    <div class="card-buy">{paid.length ? <><span><b>{rupees(e.price_inr)}</b> {paid.length > 1 ? `each, ${paid.length} full mocks` : 'full mock'}</span>{paid.every((m) => app.owns(m)) ? <span class="pill good">Yours</span> : <AddButton small mocks={paid.filter((m) => !app.owns(m)).slice(0, 1)} />}</> : <span>Full mock coming soon</span>}</div></li>; })}</ul>;
 }
 
 export function Exams() { return <main class="wrap pad"><h1>All exams</h1>{useCategories().map((c) => <section key={c.key} class="group-of"><h2><Link to={['c', c.key]}>{c.name}</Link></h2><Cards exams={c.exams} /></section>)}</main>; }
@@ -89,8 +117,9 @@ export function Exam({ id }) {
 
     <div class="wrap band exam-main"><section id="mocks"><h2>Question sets</h2>
       <ul class="mocks">{[...mocks].sort((a, b) => b.free - a.free).map((m) => <MockRow key={m.id} m={m} />)}</ul>
-      {!paid.length && <p class="muted">The full mock for this exam is not open yet. The free sets are ready now.</p>}
-      {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span>You save {rupees(deal.full - deal.amount)}</span></div><button class="btn" onClick={() => app.buy(left)}>Buy all {left.length}</button></div>}
+      {!paid.length && <p class="muted">The full mock for this exam is coming soon. The free sets are ready now.</p>}
+      {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span><s>{rupees(deal.full)}</s> You save {rupees(deal.full - deal.amount)}</span></div><AddButton mocks={left}>Add all {left.length}</AddButton></div>}
+      {paid.length > 0 && !deal && left.length > 0 && <p class="muted">Any {BUNDLE_MIN} full mocks in one cart, from any exams, cost {off} less.</p>}
       <MixBar e={e} mix={mocks.find((m) => m.free)?.mix} />
     </section>
     <section class="pattern"><h2>Paper pattern</h2><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Wrong</th></tr></thead><tbody>{e.sections.map((s) => <tr key={s.id}><td>{s.name}{locked && s.duration_min ? <small>{s.duration_min} min</small> : null}</td><td>{s.questions}</td><td>{n2(s.marks_per_q)}</td><td>{s.negative ? `−${n2(s.negative)}` : '0'}</td></tr>)}</tbody></table>
@@ -108,8 +137,8 @@ function MockRow({ m }) {
   const wait = app.me.checking?.some((o) => o.mocks.includes(m.id));
   return <li><div><strong>{m.personal ? m.title : shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Last score {done[0].score} of {done[0].max}</span>}
     <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. Different for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
-    <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}</b>
-    <div class="row">{mine ? <><button class="btn" onClick={() => sit(m)}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : wait ? <span class="pill">Payment being checked</span> : <button class="btn" onClick={() => app.buy([m])}>Buy for {rupees(m.price)}</button>}</div></li>;
+    <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}{!mine && <small>{perQuestion(m.price, m.questions)}</small>}</b>
+    <div class="row">{mine ? <><button class="btn" onClick={() => sit(m)}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : wait ? <span class="pill">Payment being checked</span> : <><AddButton mocks={[m]} />{app.payments && <button class="btn ghost" onClick={() => app.buy([m])}>Buy now</button>}</>}</div></li>;
 }
 
 /** What a set is made of: past types by year, then our own. */

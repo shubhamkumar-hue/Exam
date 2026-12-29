@@ -20,11 +20,10 @@ function Pay({ mocks, close, next }) {
   const [err, setErr] = useState(''), [upi, setUpi] = useState(null);
   const left = mocks.filter((m) => !app.owns(m));
   const { full, amount } = priceFor(left.map((m) => m.price));
-  const exam = app.exam(mocks[0].exam_id);
   if (upi) return <Upi order={upi} close={close} />;
   if (!left.length) return <Dialog title="You already own this" onClose={close}><button class="btn" onClick={next}>Choose a time</button></Dialog>;
-  return <Dialog key="pay" title={left.length > 1 ? `${left.length} mocks for ${exam?.name}` : 'Buy this mock'} onClose={close}>
-    <ul class="bill">{left.map((m) => <li key={m.id}><span>{paperName(exam, m)}</span><span>{rupees(m.price)}</span></li>)}
+  return <Dialog key="pay" title={left.length > 1 ? `${left.length} full mocks` : 'Buy this mock'} onClose={close}>
+    <ul class="bill">{left.map((m) => <li key={m.id}><span>{paperName(app.exam(m.exam_id), m)}</span><span>{rupees(m.price)}</span></li>)}
       {amount < full && <li><span>Bundle saving</span><span>−{rupees(full - amount)}</span></li>}
       <li class="sum"><span>Total</span><span>{rupees(amount)}</span></li></ul>
     <p class="muted">One payment, no subscription. You can sit the paper again as often as you like, and read the explanations any time.</p>
@@ -32,7 +31,7 @@ function Pay({ mocks, close, next }) {
     <div class="row">{app.payments ? <Busy class="btn" run={async () => {
       setErr('');
       try {
-        const ok = await api.buy(left.map((m) => m.id), { user: app.me.user, title: exam?.name, color: BRAND_COLOR, brand: brand.name });
+        const ok = await api.buy(left.map((m) => m.id), { user: app.me.user, title: left.length > 1 ? `${left.length} full mocks` : paperName(app.exam(left[0].exam_id), left[0]), color: BRAND_COLOR, brand: brand.name });
         if (ok?.upi) setUpi(ok);
         else if (ok) { await app.refresh(); next(); }
       } catch (e) { setErr(e.message); app.refresh().catch(() => {}); }

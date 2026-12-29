@@ -20,6 +20,8 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS entitlements (
       user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, order_id TEXT, created INTEGER NOT NULL,
       PRIMARY KEY (user_id, mock_id));
+    CREATE TABLE IF NOT EXISTS carts (
+      user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (user_id, mock_id));
     CREATE TABLE IF NOT EXISTS schedules (
       user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, mock_id));
     CREATE TABLE IF NOT EXISTS attempts (

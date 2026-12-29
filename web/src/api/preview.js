@@ -20,17 +20,21 @@ export const api = {
   preview: true,
   // The open site has free sets only and no accounts. Results stay in the student's own browser.
   open,
+  /** The address of the real site, once it has one. The cart is paid for there. */
+  site: (import.meta.env.VITE_SITE_URL || '').replace(/\/$/, ''),
   async catalogue() {
     const c = await load();
     const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
-    return { payments: 'preview', exams: c.exams, mocks: mocks.map((m) => ({
+    // Full mocks are listed with their price. Their questions are never in this file.
+    const listed = (c.listed || []).map((m) => ({ ...m, price: c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null }));
+    return { payments: open ? null : 'preview', exams: c.exams, mocks: mocks.map((m) => ({
       id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: !!m.free, sample: !!m.sample, mix: m.mix, leaves_out: m.leaves_out || undefined,
       questions: allQuestions(m).length, marks: allQuestions(m).reduce((n, q) => n + q.marks, 0),
-      price: m.free ? 0 : c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null })) };
+      price: m.free ? 0 : c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null })).concat(listed) };
   },
   async me() {
     for (const a of mem.attempts) if (!a.submitted && a.ends < Date.now()) { try { finish(a, await find(a.mock_id), a.ends); } catch {} }
-    return { user: open ? { name: 'Student' } : mem.user, owned: mem.owned, schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
+    return { user: open ? { name: 'Student' } : mem.user, owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
   },
   async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', mobile: String(mobile) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
@@ -39,6 +43,7 @@ export const api = {
     mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
     return true;
   },
+  async cart(mocks) { mem.cart = mocks; keep(); return { cart: mocks }; },
   async schedule(mock, at) { if (at === null) delete mem.schedules[mock]; else mem.schedules[mock] = at; keep(); },
   async cover(id) {
     const m = await find(id), p = publicPaper(m);

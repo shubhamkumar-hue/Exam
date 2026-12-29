@@ -43,6 +43,7 @@ export const api = {
     await post(`/api/orders/${o.id}/confirm`, { payment: paid.razorpay_payment_id, signature: paid.razorpay_signature });
     return true;
   },
+  cart: (mocks) => put('/api/cart', { mocks }),
   sendUtr: (id, utr) => post(`/api/orders/${id}/utr`, { utr }),
   checkPayment: (id, what) => post(`/api/admin/orders/${id}/${what}`),
   schedule: (mock, at) => put(`/api/schedules/${encodeURIComponent(mock)}`, { at }),
