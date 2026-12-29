@@ -1,7 +1,8 @@
 // Runs the whole site inside one browser, with no server and no money: the private preview, and the open site on GitHub Pages.
 import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, publicPaper, sectionWindows, withExamRules } from '../../../shared/engine.js';
-import { gapTo, guessReport } from '../../../shared/coach.js';
+import { gapTo, guessReport, special } from '../../../shared/coach.js';
 import { feedback, streak, summary } from '../../../shared/progress.js';
+import { browserPlan } from './plan.js';
 
 const open = import.meta.env.MODE === 'demo';
 const KEY = open ? 'paanch-baje-open-1' : 'paanch-baje-preview-1';
@@ -14,9 +15,9 @@ async function load() {
   if (!content) content = fetch('./content.json').then((r) => { if (!r.ok) throw new Error('The question sets did not load. Please reload.'); return r.json(); }).catch((e) => { content = null; throw e; });
   return content;
 }
-const find = async (id) => { const c = await load(), m = c.mocks.find((x) => x.id === id); if (!m) throw new Error('This mock is not available.'); return withExamRules(m, c.exams.find((e) => e.id === m.exam_id)); };
+const find = async (id) => { const c = await load(); if (open && special(id)) { const m = await plan.paper(id); return withExamRules(m, c.exams.find((e) => e.id === m.exam_id)); } const m = c.mocks.find((x) => x.id === id); if (!m) throw new Error('This mock is not available.'); return withExamRules(m, c.exams.find((e) => e.id === m.exam_id)); };
 const attempt = (id) => { const a = mem.attempts.find((x) => x.id === id); if (!a) throw new Error('Attempt not found.'); return a; };
-const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times); Object.assign(a, { submitted: Math.min(now, a.ends), score: r.score, max: r.max }); keep(); };
+const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times); Object.assign(a, { submitted: Math.min(now, a.ends), score: r.score, max: r.max }); plan?.after(a, m, r); keep(); };
 
 /** This browser's marked papers, newest first. */
 async function rows() {
@@ -24,9 +25,13 @@ async function rows() {
   for (const a of mem.attempts.filter((x) => x.submitted)) { const m = await find(a.mock_id).catch(() => null); if (m) out.push({ id: a.id, mock_id: a.mock_id, ...summary(m, mark(m, a.state.answers, a.state.times), a) }); }
   return out.sort((a, b) => b.submitted - a.submitted);
 }
+/** The daily plan runs on the open site, from its own question packs. */
+const plan = open ? browserPlan({ mem, keep, find, rows, exam: async (id) => (await load()).exams.find((e) => e.id === id) }) : null;
 
 export const api = {
   preview: true,
+  plan: open,
+  ...(plan && { daily: plan.daily, journey: plan.journey, drill: plan.drill, reviews: plan.reviews, review: plan.review, async proof() { return { finished: 0, started: 0, needed: 30 }; } }),
   // The open site has free sets only. Sign-in is a name kept in the student's own browser, until the real site has an address.
   open,
   /** The address of the real site, once it has one. The cart is paid for there. */
@@ -51,7 +56,7 @@ export const api = {
   async google(token) { const body = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); mem.user = { name: body.name || 'Student' }; keep(); },
   async progress() { const list = await rows(); return { rows: list, streak: streak(list) }; },
   async target({ exam, category, marks }) { mem.target = { exam_id: exam, category: category || null, marks: marks ?? null }; keep(); return { target: mem.target }; },
-  async today() { const list = await rows(), c = await load(), e = mem.target && c.exams.find((x) => x.id === mem.target.exam_id); return { target: e ? mem.target : null, now: Date.now(), streak: streak(list), ...(e && { gap: gapTo(e, list, mem.target) }) }; },
+  async today() { if (plan) return plan.today(); const list = await rows(), c = await load(), e = mem.target && c.exams.find((x) => x.id === mem.target.exam_id); return { target: e ? mem.target : null, now: Date.now(), streak: streak(list), ...(e && { gap: gapTo(e, list, mem.target) }) }; },
   async logout() { mem.user = null; keep(); },
   async buy(mocks) {
     mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
@@ -60,15 +65,17 @@ export const api = {
   async cart(mocks) { mem.cart = mocks; keep(); return { cart: mocks }; },
   async schedule(mock, at) { if (at === null) delete mem.schedules[mock]; else mem.schedules[mock] = at; keep(); },
   async cover(id) {
+    plan?.gate(id);
     const m = await find(id), p = publicPaper(m);
     return { ...p, resume: mem.attempts.some((a) => a.mock_id === id && !a.submitted && a.ends > Date.now()), sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) };
   },
   async start(id) {
+    plan?.gate(id); await plan?.ready();
     const m = await find(id), now = Date.now();
     let a = mem.attempts.find((x) => x.mock_id === id && !x.submitted);
     if (a && a.ends <= now) { finish(a, m, a.ends); a = null; }
     if (!a) {
-      a = { id: `p${now}`, mock_id: id, started: now, ends: now + attemptLength(m), submitted: null, state: cleanState(m), first: !mem.attempts.some((x) => x.mock_id === id) };
+      a = { id: `p${now}`, mock_id: id, started: now, ends: now + attemptLength(m), submitted: null, state: cleanState(m), first: !mem.attempts.some((x) => x.mock_id === id), ...(plan?.liveNow(id, now) && !mem.attempts.some((x) => x.mock_id === id) && { live: true }) };
       mem.attempts.push(a); delete mem.schedules[id]; keep();
     }
     return { id: a.id, started: a.started, ends: a.ends, now, state: cleanState(m, a.state), windows: sectionWindows(m), paper: publicPaper(m) };

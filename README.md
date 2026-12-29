@@ -51,6 +51,8 @@ The shared rules are in `shared/coach.js`, the server side in `server/coach.js`,
 - **Mistakes** come back after 1, 3 and 7 days. Rules give new numbers. A written fact comes back as the same question with its options moved.
 - **30 days:** `/proof` shows the average change only after 30 students have finished both tests, whatever it is. Do not promise marks or selection anywhere on the site.
 
+On the GitHub page the plan runs in the student's browser, from `docs/plan/<exam>.json`. `npm run build:demo` writes these packs: 30 mornings of the 5 AM test for each exam (they start again after that), the day 1 and day 30 tests, topic practice and new versions for returning mistakes. Anyone can read these files, so they use only the public part of the bank and nothing from a paid mock. There is no all-India rank there, because that needs the server.
+
 ## Question bank and sharing
 
 Questions live in `CONTENT_DIR/own/*.mjs`, outside git. An exam with `"full_mocks": 2` in `exams.json` sells two mocks, and each student gets a paper of their own.

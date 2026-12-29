@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node scripts/dev.js",
     "build": "vite build web",
-    "build:demo": "vite build web --mode demo && node --env-file-if-exists=.env scripts/demo-content.js",
+    "build:demo": "vite build web --mode demo && node --env-file-if-exists=.env scripts/demo-content.js && node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/plan-content.js",
     "build:preview": "vite build web --mode preview",
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/index.js",
     "test": "node --test",

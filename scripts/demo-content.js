@@ -11,11 +11,12 @@ const store = contentStore(process.env.CONTENT_DIR ? config.contentDir : path.jo
 // One bank question in twelve is set aside for this page. The server never puts those in a student's paper.
 const bank = loadBank(config.contentDir).items.filter(isPublic);
 const paid = store.mocks().filter((m) => !m.free), taken = paid.flatMap(asked);
+const tags = {};
 const mocks = store.exams().flatMap((e) => {
   const patterns = store.patterns(e.id), sets = [];
   for (let no = 1; no <= FREE_SETS; no++) {
     const m = buildSet(e, `demo-${e.id}-${no}`, { patterns, bank: bank.filter((b) => examsOf(b).includes(e.id)), id: freeId(e.id, no), title: `Free set ${no}`, avoid: [...taken, ...sets.flatMap(asked)] });
-    for (const s of m.sections) for (const q of s.questions) { delete q.bank; delete q.pat; }
+    for (const s of m.sections) for (const q of s.questions) { tags[q.id] = q.bank || q.pat; delete q.bank; delete q.pat; }
     sets.push({ ...m, personal: false, mix: mixOf(m) });
   }
   return sets;
@@ -33,4 +34,7 @@ const count = (m, f) => m.sections.reduce((n, s) => n + s.questions.reduce((a, q
 const listed = paid.map((m) => ({ id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: false, questions: count(m, () => 1) || store.exam(m.exam_id).sections.reduce((n, s) => n + s.questions, 0), marks: count(m, (q) => q.marks) || store.exam(m.exam_id).total_marks }));
 fs.writeFileSync(path.join(config.root, 'docs/content.json'), JSON.stringify({ exams, mocks, listed }));
 fs.writeFileSync(path.join(config.root, 'docs/.nojekyll'), '');
+// Only for scripts/plan-content.js, which runs next. It stays on this computer.
+fs.mkdirSync(path.join(config.root, 'node_modules/.cache'), { recursive: true });
+fs.writeFileSync(path.join(config.root, 'node_modules/.cache/free-tags.json'), JSON.stringify(tags));
 console.log(`Demo ready in docs: ${exams.length} exams, ${mocks.length} free sets, ${mocks.reduce((n, m) => n + m.sections.reduce((a, s) => a + s.questions.length, 0), 0)} questions, none from paid mocks`);
