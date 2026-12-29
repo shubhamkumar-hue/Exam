@@ -1,18 +1,29 @@
-// Adds the content for the public demo. Everything in docs/ can be read by anyone,
-// so papers come only from fixtures/ and must be marked free.
+// Adds the content for the public demo. Everything in docs/ can be read by anyone, so it holds free sets only.
+// Three free sets for every exam, built like a student's own. No question from a paid mock is allowed in.
 import fs from 'node:fs';
 import path from 'node:path';
+import { config } from '../server/config.js';
+import { contentStore } from '../server/content.js';
+import { asked, buildSet, freeId, FREE_SETS, mixOf } from '../server/questions/index.js';
 
-const root = path.join(import.meta.dirname, '..');
-const read = (...p) => JSON.parse(fs.readFileSync(path.resolve(root, ...p), 'utf8'));
+const store = contentStore(process.env.CONTENT_DIR ? config.contentDir : path.join(config.root, 'fixtures'));
+const paid = store.mocks().filter((m) => !m.free), taken = paid.flatMap(asked);
+const mocks = store.exams().flatMap((e) => {
+  const patterns = store.patterns(e.id), sets = [];
+  for (let no = 1; no <= FREE_SETS; no++) {
+    const m = buildSet(e, `demo-${e.id}-${no}`, { patterns, id: freeId(e.id, no), title: `Free set ${no}`, avoid: [...taken, ...sets.flatMap(asked)] });
+    sets.push({ ...m, personal: false, mix: mixOf(m) });
+  }
+  return sets;
+});
 
-const exams = read(process.env.CONTENT_DIR || 'fixtures', 'exams.json').exams.map(({ notes, sources, ...e }) => ({
-  ...e, sources: (sources || []).slice(0, 1).map((s) => ({ checked: s.checked })),
-}));
-const mocks = fs.readdirSync(path.join(root, 'fixtures/mocks')).filter((f) => f.endsWith('.json')).map((f) => read('fixtures/mocks', f));
-const paid = mocks.filter((m) => m.free !== true);
-if (paid.length) throw new Error(`Not a free paper: ${paid.map((m) => m.id).join(', ')}. The demo is public.`);
+const secret = new Set(taken), leaks = mocks.flatMap(asked).filter((k) => secret.has(k));
+if (leaks.length || mocks.some((m) => m.free !== true)) throw new Error(`The demo is public, and it holds ${leaks.length} paid questions.`);
 
-fs.writeFileSync(path.join(root, 'docs/content.json'), JSON.stringify({ exams, mocks }));
-fs.writeFileSync(path.join(root, 'docs/.nojekyll'), '');
-console.log(`Demo ready in docs: ${exams.length} exams, ${mocks.length} free paper`);
+const exams = store.exams().map(({ notes, sources, ...e }) => {
+  const seen = store.patterns(e.id);
+  return { ...e, sources: (sources || []).slice(0, 1).map((s) => ({ checked: s.checked })), patterns: seen.length, pattern_years: [...new Set(seen.map((p) => p.year))].sort((a, b) => b - a), full_mocks: paid.filter((m) => m.exam_id === e.id).length };
+});
+fs.writeFileSync(path.join(config.root, 'docs/content.json'), JSON.stringify({ exams, mocks }));
+fs.writeFileSync(path.join(config.root, 'docs/.nojekyll'), '');
+console.log(`Demo ready in docs: ${exams.length} exams, ${mocks.length} free sets, ${mocks.reduce((n, m) => n + m.sections.reduce((a, s) => a + s.questions.length, 0), 0)} questions, none from paid mocks`);

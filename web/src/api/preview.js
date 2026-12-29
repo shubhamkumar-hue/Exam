@@ -22,7 +22,7 @@ export const api = {
     const c = await load();
     const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
     return { payments: 'preview', exams: c.exams, mocks: mocks.map((m) => ({
-      id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: !!m.free, sample: !!m.sample,
+      id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: !!m.free, sample: !!m.sample, mix: m.mix, leaves_out: m.leaves_out || undefined,
       questions: allQuestions(m).length, marks: allQuestions(m).reduce((n, q) => n + q.marks, 0),
       price: m.free ? 0 : c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null })) };
   },

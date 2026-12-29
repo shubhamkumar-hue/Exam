@@ -9,7 +9,7 @@ import { byAge, make as fromPattern, RECIPE } from './kit.js';
 
 export const FREE_SIZE = 25, FREE_SETS = 3;
 export const freeId = (examId, no) => `free-${no}-${examId}`;
-const keyOf = (q, group) => q.text.en + (group || q.options[q.answer].en);
+const keyOf = (q, group) => q.text.en + (group || (q.options[q.answer]?.en ?? q.answer));
 /** What a set already asked, so the student's next set can avoid it. */
 export const asked = (set) => set.sections.flatMap((s) => [...s.questions.filter((q) => !q.group_id).map((q) => keyOf(q)), ...s.groups.map(groupKey)]);
 const groupKey = (g) => `set:${g.text?.en || ''}${JSON.stringify(g.table || '')}`;

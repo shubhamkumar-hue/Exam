@@ -62,9 +62,9 @@ const Bars = ({ list, most }) => <div class="bars">{list.map((w) => <div key={w.
 
 function Cards({ exams }) {
   const app = useApp(), { mocks } = app, sit = useSit();
-  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.personal), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
+  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.free), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
     <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.patterns > 0 && <p class="real">{e.patterns} question types from past papers</p>}</Link>
-    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{paid.length ? `${count(paid.length, 'full mock')}, ${rupees(e.price_inr)}` : sets.length ? count(sets.length, 'free set') : ''}</span></div></li>; })}</ul>;
+    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{[sets.length && count(sets.length, 'free set'), paid.length && `${count(paid.length, 'full mock')} at ${rupees(e.price_inr)}`].filter(Boolean).join(', ')}</span></div></li>; })}</ul>;
 }
 
 export function Exams() { return <main class="wrap pad"><h1>All exams</h1>{useCategories().map((c) => <section key={c.key} class="group-of"><h2><Link to={['c', c.key]}>{c.name}</Link></h2><Cards exams={c.exams} /></section>)}</main>; }
@@ -88,7 +88,7 @@ export function Exam({ id }) {
 
     <div class="wrap band exam-main"><section id="mocks"><h2>Question sets</h2>
       <ul class="mocks">{[...mocks].sort((a, b) => b.free - a.free).map((m) => <MockRow key={m.id} m={m} />)}</ul>
-      {!paid.length && <p class="muted">The full mock for this exam is not ready yet. Your free sets are.</p>}
+      {!paid.length && <p class="muted">{e.full_mocks ? `${e.full_mocks === 1 ? 'The full mock is' : `${e.full_mocks} full mocks are`} on the main site. This demo has the free sets.` : 'The full mock for this exam is not ready yet. Your free sets are.'}</p>}
       {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span>You save {rupees(deal.full - deal.amount)}</span></div><button class="btn" onClick={() => app.buy(left)}>Buy all {left.length}</button></div>}
       <MixBar e={e} mix={mocks.find((m) => m.free)?.mix} />
     </section>
