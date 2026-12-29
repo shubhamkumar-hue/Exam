@@ -49,7 +49,6 @@ function Site() {
   const [page, a] = route;
   const bare = page === 'test';
   return <App.Provider value={value}>
-    {api.demo && !bare && <p class="demo-bar">Demo site. No real payments. Please don't enter your real number or password.</p>}
     {!bare && <Header route={route} />}
     <State s={{ ...cat, retry: load }}>{() =>
       !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :

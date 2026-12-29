@@ -1,14 +1,15 @@
-// Runs the whole site inside one browser, with no server and no money. Used only for the shareable preview.
+// Runs the whole site inside one browser, with no server and no money: the private preview, and the open site on GitHub Pages.
 import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, publicPaper, sectionWindows, withExamRules } from '../../../shared/engine.js';
 
-const KEY = 'paanch-baje-preview-1';
+const open = import.meta.env.MODE === 'demo';
+const KEY = open ? 'paanch-baje-open-1' : 'paanch-baje-preview-1';
 const fresh = () => ({ user: null, owned: [], schedules: {}, attempts: [] });
 let mem = fresh();
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
 let content;
 async function load() {
-  if (!content) content = fetch('./content.json').then((r) => { if (!r.ok) throw new Error('The preview content did not load. Please reload.'); return r.json(); }).catch((e) => { content = null; throw e; });
+  if (!content) content = fetch('./content.json').then((r) => { if (!r.ok) throw new Error('The question sets did not load. Please reload.'); return r.json(); }).catch((e) => { content = null; throw e; });
   return content;
 }
 const find = async (id) => { const c = await load(), m = c.mocks.find((x) => x.id === id); if (!m) throw new Error('This mock is not available.'); return withExamRules(m, c.exams.find((e) => e.id === m.exam_id)); };
@@ -17,7 +18,8 @@ const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times
 
 export const api = {
   preview: true,
-  demo: import.meta.env.MODE === 'demo',
+  // The open site has free sets only and no accounts. Results stay in the student's own browser.
+  open,
   async catalogue() {
     const c = await load();
     const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
@@ -28,7 +30,7 @@ export const api = {
   },
   async me() {
     for (const a of mem.attempts) if (!a.submitted && a.ends < Date.now()) { try { finish(a, await find(a.mock_id), a.ends); } catch {} }
-    return { user: mem.user, owned: mem.owned, schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
+    return { user: open ? { name: 'Student' } : mem.user, owned: mem.owned, schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
   },
   async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', mobile: String(mobile) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },

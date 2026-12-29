@@ -56,7 +56,7 @@ export function Footer() {
   const { signOut, me } = useApp();
   return <footer><div class="wrap">
     <div><strong class="logo-text">{brand.name}</strong><p>{brand.line}.</p></div>
-    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['help', 'how']}>How it works</Link><Link to={['help', 'refunds']}>Refunds</Link><Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link><Link to={['help', 'contact']}>Contact</Link>{me.user && <button class="link" onClick={signOut}>Log out</button>}</nav>
-    <p class="fine">Independent practice papers. Not connected with IBPS, SBI, SSC, the Railways, the Armed Forces, any Public Service Commission, the Consortium of NLUs or the IIMs.{api.preview && ' This is a preview: no money is taken, and what you do stays in this browser.'}</p>
+    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user && !api.open && <button class="link" onClick={signOut}>Log out</button>}</nav>
+    <p class="fine">Independent practice papers. Not connected with IBPS, SBI, SSC, the Railways, the Armed Forces, any Public Service Commission, the Consortium of NLUs or the IIMs.{api.open ? ' Your answers and results stay in this browser.' : api.preview && ' This is a preview: no money is taken, and what you do stays in this browser.'}</p>
   </div></footer>;
 }

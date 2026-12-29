@@ -73,7 +73,7 @@ function Sheet({ d, app }) {
       {!list.length && <p>No questions here.</p>}
       {list.slice(0, n).map((q, i) => <article key={q.id} class="q-card"><p class="q-meta"><strong>Question {q.no}</strong><span class={`pill ${q.r.status}`}>{label[q.r.status]}{q.r.got ? `, ${q.r.got > 0 ? '+' : q.r.got < 0 ? '−' : ''}${num(Math.abs(q.r.got))}` : ''}</span><span>{solutions[q.id].topic}</span>{q.r.time > 0 && <span>{spell(q.r.time)}</span>}</p>
         {q.group && list[i - 1]?.group?.id !== q.group.id && <Group g={q.group} lang={lang} />}
-        <Solution q={q} s={solutions[q.id]} given={q.r.answer} lang={lang} skip={mock.skip_option} /><Report mock={mock.id} q={q.id} /></article>)}
+        <Solution q={q} s={solutions[q.id]} given={q.r.answer} lang={lang} skip={mock.skip_option} />{!api.open && <Report mock={mock.id} q={q.id} />}</article>)}
       {list.length > n && <button class="btn" onClick={() => setN(n + 20)}>Show more ({list.length - n} left)</button>}
       <div class="row end"><button class="btn" onClick={() => app.sit(mock.id)}>Sit this paper again</button><Link class="btn ghost" to={['mistakes']}>Practise my mistakes</Link></div>
     </div></section>

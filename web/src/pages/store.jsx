@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { api } from '#api';
 import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
 import { order, themeKey, themes, themeStyle } from '../themes.js';
 import { priceFor, BUNDLE_MIN } from '../../../shared/engine.js';
@@ -19,7 +20,7 @@ export function Home() {
   return <main class="home">
     <section class="hero"><Dawn><Student /></Dawn><div class="wrap"><div class="say">
       <h1 lang="hi-Latn">Subah 5 baje, <span>sabse aage.</span></h1>
-      <p>Mock tests that follow your exam's real topic weightage. Pick your exam and start with a free set made only for you.</p>
+      <p>Mock tests that follow your exam's real topic weightage. {api.open ? 'Pick your exam and start a free set now. No account needed.' : 'Pick your exam and start with a free set made only for you.'}</p>
       <Finder /></div></div></section>
 
     <section class="wrap band" id="exams"><h2>Choose your exam</h2>
@@ -31,7 +32,7 @@ export function Home() {
       <ol class="made">
         <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
         <li><strong>Past papers set the pattern</strong><p>We study which types of question came in each year. About 4 in 10 questions follow those types, with half of them from the latest paper. The numbers and facts are new, so you practise the method, not the answer.</p></li>
-        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. Your set stays saved, so you can sit it again.</p></li></ol></div>
+        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. {api.open ? 'You can sit a set again any time.' : 'Your set stays saved, so you can sit it again.'}</p></li></ol></div>
       <Mix exams={exams} /></div></section>
   </main>;
 }
@@ -88,7 +89,7 @@ export function Exam({ id }) {
 
     <div class="wrap band exam-main"><section id="mocks"><h2>Question sets</h2>
       <ul class="mocks">{[...mocks].sort((a, b) => b.free - a.free).map((m) => <MockRow key={m.id} m={m} />)}</ul>
-      {!paid.length && <p class="muted">{e.full_mocks ? `${e.full_mocks === 1 ? 'The full mock is' : `${e.full_mocks} full mocks are`} on the main site. This demo has the free sets.` : 'The full mock for this exam is not ready yet. Your free sets are.'}</p>}
+      {!paid.length && <p class="muted">The full mock for this exam is not open yet. The free sets are ready now.</p>}
       {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span>You save {rupees(deal.full - deal.amount)}</span></div><button class="btn" onClick={() => app.buy(left)}>Buy all {left.length}</button></div>}
       <MixBar e={e} mix={mocks.find((m) => m.free)?.mix} />
     </section>

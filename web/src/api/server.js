@@ -20,6 +20,7 @@ const loadCheckout = () => window.Razorpay ? Promise.resolve() : new Promise((ok
 
 export const api = {
   preview: false,
+  open: false,
   catalogue: () => get('/api/catalogue'),
   me: () => get('/api/me'),
   register: (b) => post('/api/register', b),

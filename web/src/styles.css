@@ -93,7 +93,6 @@ body > #app > footer { background: #122b3d; color: #dbe8ea; } footer .wrap { dis
 
 @media print { .top, footer, .toolbar, .report, .link, .btn { display: none !important; } }
 
-.demo-bar { background: #ffd9a8; color: #10272d; text-align: center; padding: 8px 16px; font-size: .98rem; font-weight: 580; }
 
 /* Store */
 .btn { background: var(--accent); border-color: var(--accent); color: #fff; } .btn:hover:not(:disabled) { filter: brightness(.93); } .btn.ghost { background: transparent; color: var(--ink); border-color: #9aa8b5; }
