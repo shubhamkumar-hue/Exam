@@ -13,7 +13,9 @@
     "build:preview": "vite build web --mode preview",
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/index.js",
     "test": "node --test",
-    "check-content": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-content.js"
+    "check-content": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-content.js",
+    "mix-mocks": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/mix-mocks.js",
+    "check-patterns": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-patterns.js"
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^6.0.0",

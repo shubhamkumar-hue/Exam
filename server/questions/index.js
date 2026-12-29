@@ -1,15 +1,25 @@
 // Puts a question set together for one student, in the proportions the exam uses.
-// Real past-year questions come first (last 5 years, then last 10). Fresh questions fill the rest.
+// The mix: 20% of the question types from the latest paper, 10% from the one before, 10% from older ones, the rest our own.
+// Past types come from pattern files and always carry new numbers or facts. No past question is copied.
 import { rng } from './util.js';
 import { maths, dataSet } from './maths.js';
 import { reasoning, seating } from './reasoning.js';
 import { facts } from './facts.js';
+import { byAge, make as fromPattern, RECIPE } from './kit.js';
 
 export const FREE_SIZE = 25, FREE_SETS = 3;
 export const freeId = (examId, no) => `free-${no}-${examId}`;
 const keyOf = (q, group) => q.text.en + (group || q.options[q.answer].en);
 /** What a set already asked, so the student's next set can avoid it. */
-export const asked = (set) => set.sections.flatMap((s) => s.questions.filter((q) => !q.group_id).map((q) => keyOf(q)));
+export const asked = (set) => set.sections.flatMap((s) => [...s.questions.filter((q) => !q.group_id).map((q) => keyOf(q)), ...s.groups.map(groupKey)]);
+const groupKey = (g) => `set:${g.text?.en || ''}${JSON.stringify(g.table || '')}`;
+/** How many questions follow the types of each past year, newest first, and how many are our own. */
+export function mixOf(mock) {
+  const n = {}, all = mock.sections.flatMap((s) => s.questions);
+  for (const q of all) if (q.past_year) n[q.past_year.year] = (n[q.past_year.year] || 0) + 1;
+  const years = Object.entries(n).map(([year, count]) => ({ year: Number(year), count })).sort((a, b) => b.year - a.year);
+  return { years, own: all.length - years.reduce((a, y) => a + y.count, 0) };
+}
 const M = (...k) => k.map((x) => maths[x]), R = (...k) => k.map((x) => reasoning[x]), F = (...k) => k.map((x) => facts[x]);
 
 const arithmetic = M('percentage', 'profit', 'interest', 'ratio', 'average', 'ages', 'work', 'pipes', 'speed', 'trains', 'boats', 'mixture', 'partnership');
@@ -50,45 +60,92 @@ function split(total, weights) {
   return out;
 }
 
-export const covered = (exam) => exam.sections.filter((s) => !passages[exam.id]?.includes(s.id));
+/** Sections a set can hold: passage sections only where we have written passages. */
+export const covered = (exam, patterns = []) => exam.sections.filter((s) => !passages[exam.id]?.includes(s.id) || patterns.some((p) => p.section === s.id));
 
-export function buildSet(exam, seed, { bank = [], size = FREE_SIZE, id, title, avoid = [], year = new Date().getFullYear() }) {
-  const r = rng(seed), n = exam.options_per_question || 4, secs = covered(exam);
+export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, title, avoid = [] }) {
+  const r = rng(seed), n = exam.options_per_question || 4, secs = covered(exam, patterns), used = new Set(avoid);
   const perQuestion = exam.duration_min / exam.sections.reduce((a, s) => a + s.questions, 0);
-  const counts = split(size, secs.map((s) => s.questions)), used = new Set(avoid);
-  const age = (q) => year - q.past_year.year, real = r.shuffle(bank.filter((q) => age(q) <= 10 && q.options.length === n)).sort((a, b) => (age(a) > 5) - (age(b) > 5));
+  const counts = split(size, secs.map((s) => s.questions));
+  // The exam's own balance of easy, medium and hard, as its past types show it.
+  const hard = (level) => patterns.length && patterns.filter((p) => (p.level || 'medium') === level).length / patterns.length;
 
-  const built = secs.map((s, si) => {
-    const parts = (exam.weightage || []).filter((w) => w.section === s.id).map((w) => ({ label: w.topic, weight: (w.min + w.max) / 2, make: makersFor(w.topic) }))
-      .filter((p) => p.make || real.some((q) => q.area === p.label));
-    if (!parts.length) parts.push({ label: s.name, weight: 1, make: sections[s.id] || general });
+  const plan = secs.map((s, si) => {
+    const mine = patterns.filter((p) => p.section === s.id), writes = !passages[exam.id]?.includes(s.id);
+    const parts = (exam.weightage || []).filter((w) => w.section === s.id).map((w) => ({ label: w.topic, weight: (w.min + w.max) / 2, make: writes ? makersFor(w.topic) : null }))
+      .filter((p) => p.make || mine.some((x) => x.area === p.label));
+    if (!parts.length) parts.push({ label: null, weight: 1, make: writes ? sections[s.id] || general : null });
     if (home[exam.id]) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
-    const want = split(counts[si], parts.map((p) => p.weight)), groups = [], questions = [];
-    const add = (q, group) => {
-      const key = keyOf(q, group);
-      if (used.has(key)) return false;
-      used.add(key); questions.push({ ...q, group_id: group || null, marks: s.marks_per_q, negative: s.negative }); return true;
+    split(counts[si], parts.map((p) => p.weight)).forEach((left, i) => { parts[i].left = left; });
+    return { s, mine, parts, groups: [], got: [], left: () => parts.reduce((a, p) => a + p.left, 0) };
+  });
+
+  /** Adds one question, or a group of them, to a part of a section. */
+  const add = (sec, part, list, group, own) => {
+    let gid = null;
+    if (group) { if (used.has(groupKey(group))) return 0; used.add(groupKey(group)); gid = `g${sec.groups.length + 1}-${sec.s.id}`; sec.groups.push({ ...group, id: gid }); }
+    let added = 0;
+    for (const q of list) {
+      const key = keyOf(q, gid && own ? gid : '');
+      if (used.has(key)) continue;
+      used.add(key); sec.got.push({ part: sec.parts.indexOf(part), q: { ...q, group_id: gid, marks: sec.s.marks_per_q, negative: sec.s.negative } }); added++;
+    }
+    part.left -= added;
+    return added;
+  };
+  /** Uses one pattern if its section has room, first in its own topic, then (loose) in the topic with most room. */
+  const usePattern = (p, most, loose) => {
+    const sec = plan.find((x) => x.s.id === p.section);
+    if (!sec) return 0;
+    const part = sec.parts.find((x) => (x.label === null || x.label === p.area) && x.left > 0) || (loose && [...sec.parts].sort((a, b) => b.left - a.left).find((x) => x.left > 0));
+    if (!part) return 0;
+    const made = fromPattern(p, r, n, exam.name), room = Math.min(most, loose || made?.group ? sec.left() : part.left);
+    if (!made || (made.group && room < Math.min(2, made.questions.length))) return 0;
+    const got = add(sec, part, made.questions.slice(0, room), made.group);
+    // A passage can be longer than its topic's share. Take the rest from the topics with most room.
+    while (part.left < 0) { part.left++; [...sec.parts].sort((a, b) => b.left - a.left)[0].left--; }
+    return got;
+  };
+
+  const ages = byAge(patterns);
+  for (const [age, share] of Object.entries(RECIPE)) {
+    let left = Math.round(size * share);
+    for (const loose of [false, false, true, true]) for (const p of r.shuffle(ages[age])) { if (left < 1) break; left -= usePattern(p, left, loose); }
+  }
+
+  for (const sec of plan) {
+    const levels = { easy: 0, medium: 0, hard: 0 };
+    const write = (part, make, tries) => {
+      // Each kind of question once before any kind repeats.
+      let order = [];
+      for (let t = 0; part.left > 0 && make?.length && t < tries; t++) {
+        if (!order.length) order = r.shuffle(make);
+        const q = order.pop()(r, n);
+        if (!q || (t % 4 !== 3 && patterns.length && levels[q.difficulty] > hard(q.difficulty) * sec.s.questions * (size / 100))) continue;
+        if (add(sec, part, [q])) levels[q.difficulty]++;
+      }
     };
-    parts.forEach((p, pi) => {
-      let left = want[pi];
-      for (const q of real) { if (left <= Math.floor(want[pi] / 3) && p.make) break; if (left < 1) break; if (q.area === p.label && add(q)) left--; }
-      let make = p.make;
+    for (const part of sec.parts) {
+      let make = part.make;
       if (typeof make === 'string') {
-        if (left >= 2) for (let t = 0; t < 60 && left >= 2; t++) {
-          const set = (make === 'data' ? dataSet : seating)(r, n, Math.min(4, left));
-          if (!set || set.questions.length < 2) continue;
-          const gid = `g${groups.length + 1}-${s.id}`; groups.push({ id: gid, ...set.group });
-          for (const q of set.questions) if (add(q, gid)) left--;
+        for (let t = 0; t < 60 && part.left >= 2; t++) {
+          const set = (make === 'data' ? dataSet : seating)(r, n, Math.min(4, part.left));
+          if (set?.questions.length >= 2) add(sec, part, set.questions, set.group, true);
         }
         make = make === 'data' ? arithmetic : R('ranking', 'direction');
       }
-      // Each kind of question once before any kind repeats.
-      let order = [];
-      for (let t = 0; left > 0 && make && t < 400; t++) { if (!order.length) order = r.shuffle(make); const q = order.pop()(r, n); if (q && add(q)) left--; }
-    });
-    return { id: s.id, name: s.name, duration_min: exam.section_mode === 'locked' ? Math.max(2, Math.round(questions.length * (s.duration_min ? s.duration_min / s.questions : perQuestion))) : null, groups, questions: questions.map(({ area, ...q }, i) => ({ ...q, id: `${id}-${s.id}-${i + 1}`, reference: q.reference ?? null, svg: q.svg ?? null, tip: q.tip ?? null })) };
-  }).filter((s) => s.questions.length);
+      write(part, make, 400);
+    }
+    // Topics we have no rule for: more past types from this section, then the section's other topics.
+    for (const area of [true, false]) for (let t = 0; t < 3; t++) for (const p of r.shuffle(sec.mine)) { const part = sec.parts.find((x) => x.left > 0 && (!area || x.label === p.area)); if (part) usePattern(p, part.left, !area); }
+    const rest = sec.parts.map((p) => p.make).filter(Array.isArray).flat();
+    for (const part of sec.parts) write(part, rest, 400);
+  }
 
+  const built = plan.filter((x) => x.got.length).map(({ s, groups, got }) => {
+    const questions = got.sort((a, b) => a.part - b.part).map((x) => x.q);
+    return { id: s.id, name: s.name, duration_min: exam.section_mode === 'locked' ? Math.max(2, Math.round(questions.length * (s.duration_min ? s.duration_min / s.questions : perQuestion))) : null, groups: groups.filter((g) => questions.some((q) => q.group_id === g.id)), questions: questions.map((q, i) => ({ ...q, id: `${id}-${s.id}-${i + 1}`, reference: q.reference ?? null, svg: q.svg ?? null, tip: q.tip ?? null })) };
+  });
   const total = built.reduce((a, s) => a + s.questions.length, 0);
   return { schema_version: 1, id, exam_id: exam.id, title, languages: exam.languages, free: true, personal: true, leaves_out: exam.sections.filter((s) => !secs.includes(s)).map((s) => s.name).join(', ') || null, section_mode: exam.section_mode,
     duration_min: exam.section_mode === 'locked' ? built.reduce((a, s) => a + s.duration_min, 0) : Math.max(5, Math.round(total * perQuestion)), sections: built };

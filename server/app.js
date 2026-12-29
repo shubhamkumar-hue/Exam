@@ -64,7 +64,7 @@ export function createApp({ db, content, config, provider }) {
     const exam = create && no >= 1 && no <= FREE_SETS && content.exam(examId);
     if (!exam) return null;
     const earlier = Array.from({ length: FREE_SETS }, (_, i) => freeId(examId, i + 1)).filter((x) => x !== mockId).map((x) => paperFor(userId, x)).filter(Boolean);
-    const set = buildSet(exam, crypto.randomUUID(), { bank: content.bank(exam.id), id: mockId, title: `Free set ${no}`, avoid: earlier.flatMap(asked) });
+    const set = buildSet(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), id: mockId, title: `Free set ${no}`, avoid: earlier.flatMap(asked) });
     db.run('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)', userId, mockId, JSON.stringify(set), Date.now());
     return paperFor(userId, mockId);
   }

@@ -30,8 +30,8 @@ export function Home() {
     <section class="soft"><div class="wrap band mixrow rise"><div><h2>Study what your exam really asks</h2>
       <ol class="made">
         <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
-        <li><strong>Past papers come first</strong><p>Where we hold the commission's own paper and answer key, those questions are used first, with the exam, date and question number.</p></li>
-        <li><strong>New questions fill the rest</strong><p>They are written on the same topics, with worked answers. Your set stays saved, so you can sit it again.</p></li></ol></div>
+        <li><strong>Past papers set the pattern</strong><p>We study which types of question came in each year. About 4 in 10 questions follow those types, with half of them from the latest paper. The numbers and facts are new, so you practise the method, not the answer.</p></li>
+        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. Your set stays saved, so you can sit it again.</p></li></ol></div>
       <Mix exams={exams} /></div></section>
   </main>;
 }
@@ -44,7 +44,7 @@ function Finder() {
   const known = [...new Set([...['ssc-cgl-t1', 'bpsc-pre', 'ibps-po-pre'].map(app.exam).filter(Boolean), ...app.exams.filter((e) => nextFree(app, e.id))])].sort((a, b) => !nextFree(app, a.id) - !nextFree(app, b.id)).slice(0, 3);
   const list = words.length ? wide.slice(0, 3) : known.length === 3 ? known : app.exams.slice(0, 3);
   return <div class="finder"><label>Which exam are you preparing for?<input id="find" type="search" autocomplete="off" placeholder="SSC, Bank PO, BPSC, Railway" value={find} onInput={(e) => setFind(e.currentTarget.value)} /></label>
-    <ul aria-live="polite">{list.map((e) => { const free = nextFree(app, e.id); return <li key={e.id}><Link to={['exam', e.id]}><strong>{e.name}</strong><span>{e.past_questions ? `${e.past_questions} real past questions` : `${total(e)} questions, ${e.duration_min} min`}</span></Link>{free && <button class="btn small" onClick={() => sit(free)} aria-label={`Start a free ${e.name} set`}>Start free</button>}</li>; })}
+    <ul aria-live="polite">{list.map((e) => { const free = nextFree(app, e.id); return <li key={e.id}><Link to={['exam', e.id]}><strong>{e.name}</strong><span>{e.patterns ? `${e.patterns} question types from past papers` : `${total(e)} questions, ${e.duration_min} min`}</span></Link>{free && <button class="btn small" onClick={() => sit(free)} aria-label={`Start a free ${e.name} set`}>Start free</button>}</li>; })}
       {!list.length && <li><span>No exam matches "{find}".</span><button class="link" onClick={() => setFind('')}>Clear</button></li>}</ul></div>;
 }
 
@@ -63,7 +63,7 @@ const Bars = ({ list, most }) => <div class="bars">{list.map((w) => <div key={w.
 function Cards({ exams }) {
   const app = useApp(), { mocks } = app, sit = useSit();
   return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.personal), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
-    <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.past_questions > 0 && <p class="real">{e.past_questions} real past questions</p>}</Link>
+    <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.patterns > 0 && <p class="real">{e.patterns} question types from past papers</p>}</Link>
     <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{paid.length ? `${count(paid.length, 'full mock')}, ${rupees(e.price_inr)}` : sets.length ? count(sets.length, 'free set') : ''}</span></div></li>; })}</ul>;
 }
 
@@ -90,7 +90,7 @@ export function Exam({ id }) {
       <ul class="mocks">{[...mocks].sort((a, b) => b.free - a.free).map((m) => <MockRow key={m.id} m={m} />)}</ul>
       {!paid.length && <p class="muted">The full mock for this exam is not ready yet. Your free sets are.</p>}
       {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span>You save {rupees(deal.full - deal.amount)}</span></div><button class="btn" onClick={() => app.buy(left)}>Buy all {left.length}</button></div>}
-      {e.past_questions > 0 && <p class="real-note"><strong>{e.past_questions} real past questions in our bank</strong>, from {e.past_years.join(', ')}. Your free sets use these first. The explanation shows the date and question number.</p>}
+      <MixBar e={e} mix={mocks.find((m) => m.free)?.mix} />
     </section>
     <section class="pattern"><h2>Paper pattern</h2><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Wrong</th></tr></thead><tbody>{e.sections.map((s) => <tr key={s.id}><td>{s.name}{locked && s.duration_min ? <small>{s.duration_min} min</small> : null}</td><td>{s.questions}</td><td>{n2(s.marks_per_q)}</td><td>{s.negative ? `−${n2(s.negative)}` : '0'}</td></tr>)}</tbody></table>
       <p>{locked ? 'Each section has its own time. When it ends, the next one opens.' : 'One clock for the whole paper. Move between sections freely.'} {e.languages.includes('hi') ? 'Read it in English or Hindi.' : 'The paper is in English.'}</p>
@@ -109,4 +109,13 @@ function MockRow({ m }) {
     <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. Different for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
     <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}</b>
     <div class="row">{mine ? <><button class="btn" onClick={() => sit(m)}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : wait ? <span class="pill">Payment being checked</span> : <button class="btn" onClick={() => app.buy([m])}>Buy for {rupees(m.price)}</button>}</div></li>;
+}
+
+/** What a set is made of: past types by year, then our own. */
+function MixBar({ e, mix }) {
+  if (!e.patterns || !mix?.years.length) return null;
+  const [y1, y2] = e.pattern_years, sum = (test) => mix.years.filter((y) => test(y.year)).reduce((a, y) => a + y.count, 0);
+  const parts = [[sum((y) => y === y1), `types asked in ${y1}`], [sum((y) => y === y2), `types asked in ${y2}`], [sum((y) => y < (y2 ?? y1)), 'types from older papers'], [mix.own, 'our own, same level']].filter((x) => x[0]);
+  return <div class="mixbar"><h3>How your free set is made</h3><div class="mixbar-line" aria-hidden="true">{parts.map(([n, t]) => <i key={t} style={{ flexGrow: n }} />)}</div>
+    <ul>{parts.map(([n, t]) => <li key={t}><strong>{n}</strong> {t}</li>)}</ul><p class="muted">Every question has new numbers or facts. Nothing is copied from a past paper.</p></div>;
 }

@@ -44,7 +44,8 @@ A new or changed content file goes live within a few seconds. A paper that fails
 ## Rules worth knowing
 
 - Each exam has three free sets of 25 questions, written once per student by `server/questions/` in the exam's own weightage and kept in the database.
-- `CONTENT_DIR/bank/*.json` holds real past-year questions. Each needs the exam, the year and a source link. The last 5 years are used first, then the last 10.
+- `CONTENT_DIR/patterns/<exam id>.mjs` holds the types of question past papers asked, as rules that write new ones. Each needs the year, a note and a source link. Every paper mixes 20% of its types from the latest paper, 10% from the one before, 10% from older ones, and 60% our own. `npm run check-patterns` checks them; restart the server after a change.
+- `CONTENT_DIR/mocks-original` holds full mocks as first written. `npm run mix-mocks` applies the same mix and writes `CONTENT_DIR/mocks`.
 - The first attempt counts for the rank. Later attempts are free practice.
 - A rank shows only after 30 students have taken a paper.
 - The clock runs on the server and does not pause. A student who lost the internet has 30 minutes after the end to send the paper. After 2 minutes it no longer counts for the rank.
