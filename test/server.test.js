@@ -19,9 +19,9 @@ fs.writeFileSync(path.join(dir, 'mocks/paid.json'), JSON.stringify({ ...free, id
 fs.writeFileSync(path.join(dir, 'mocks/broken.json'), '{');
 
 const razorpay = { keyId: 'k', keySecret: 'secret', webhookSecret: 'hook' };
-async function site(provider) {
+async function site(provider, from = dir, extra = {}) {
   const db = openDb(':memory:');
-  const app = createApp({ db, content: contentStore(dir), provider, config: { root, production: false, razorpay, upi: { id: 'shop@upi', name: 'Shop', qrFile: '' }, adminMobiles: ['9000000001'] } });
+  const app = createApp({ db, content: contentStore(from), provider, config: { root, production: false, razorpay, upi: { id: 'shop@upi', name: 'Shop', qrFile: '' }, adminMobiles: ['9000000001'], ...extra } });
   const server = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const client = () => {
@@ -159,6 +159,23 @@ test('upi: a mock opens only after an admin approves the reference', async (t) =
   assert.equal((await admin('GET', '/api/admin')).body.revenue.all, 20);
 });
 
+test('every buyer gets a full mock of their own, and one student never sees a question twice', async (t) => {
+  const extra = fs.mkdtempSync(path.join(os.tmpdir(), 'bank-')); fs.mkdirSync(path.join(extra, 'mocks')); fs.mkdirSync(path.join(extra, 'own'));
+  const exam = { id: 'sbi-clerk-pre', category: 'banking', name: 'SBI', price_inr: 19, full_mocks: 2, languages: ['en'], duration_min: 20, total_marks: 10, options_per_question: 4, section_mode: 'free', sections: [{ id: 'eng', name: 'E', questions: 10, marks_per_q: 1, negative: 0 }], weightage: [{ section: 'eng', topic: 'Error Detection', min: 1, max: 1 }] };
+  fs.writeFileSync(path.join(extra, 'exams.json'), JSON.stringify({ exams: [exam] }));
+  fs.writeFileSync(path.join(extra, 'own/e.mjs'), "export default (k) => Array.from({ length: 120 }, (_, i) => ({ id: `e${i}`, kind: 'errors', level: ['easy', 'medium', 'hard'][i % 3], for: ['bank'], make: k.fixed({ topic: 'Errors', level: 'easy', en: `Question ${i}`, right: 'a', wrong: ['b', 'c', 'd', 'e'], why: 'x' }) }));");
+  const s = await site('test', extra); t.after(s.close);
+  const [a, b] = [s.client(), s.client()]; await join(a); await join(b, '9876543211');
+  const ids = ['sbi-clerk-pre-01', 'sbi-clerk-pre-02'], text = (r) => r.body.paper.sections.flatMap((x) => x.questions.map((q) => q.text.en));
+  assert.equal((await a('GET', '/api/papers/sbi-clerk-pre-01/cover')).status, 403);
+  for (const c of [a, b]) { const o = await c('POST', '/api/orders', { mocks: ids }); assert.equal((await c('POST', `/api/orders/${o.body.id}/confirm`)).status, 200); }
+  const [a1, a2, b1] = [await a('POST', '/api/attempts', { mock: ids[0] }), await a('POST', '/api/attempts', { mock: ids[1] }), await b('POST', '/api/attempts', { mock: ids[0] })];
+  assert.equal(text(a1).length, 10); assert.ok(!JSON.stringify(a1.body.paper).includes('bank'));
+  assert.equal(new Set([...text(a1), ...text(a2)]).size, 20, 'no repeats for one student');
+  assert.equal(new Set([...text(a1), ...text(a2), ...text(b1)]).size, 30, 'the least used questions go first');
+  assert.deepEqual(text(await a('POST', '/api/attempts', { mock: ids[0] })), text(a1), 'the paper is kept');
+});
+
 test('the cart stays with the account, and empties when the mocks are paid for', async (t) => {
   const s = await site('upi'); t.after(s.close);
   const c = s.client(), other = s.client(), admin = s.client();
@@ -173,4 +190,35 @@ test('the cart stays with the account, and empties when the mocks are paid for',
   assert.equal((await admin('POST', `/api/admin/orders/${o.body.id}/approve`)).status, 200);
   const me = (await other('GET', '/api/me')).body;
   assert.deepEqual(me.owned, ['paid-01']); assert.deepEqual(me.cart, []);
+});
+
+test('google sign-in: only a token from Google for this site works, and it replaces mobile sign-up', async (t) => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }), other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000);
+  const token = (over = {}, key = privateKey) => { const x = `${b64({ alg: 'RS256', kid: 'k1' })}.${b64({ iss: 'https://accounts.google.com', aud: 'my-site', sub: '1', email: 'asha@example.com', email_verified: true, name: 'Asha Kumari', iat: now, exp: now + 3600, ...over })}`; return `${x}.${crypto.sign('RSA-SHA256', Buffer.from(x), key).toString('base64url')}`; };
+  const s = await site('upi', dir, { googleClientId: 'my-site', googleKeys: async () => [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] }); t.after(s.close);
+  const c = s.client(), admin = s.client(), login = (x, tok) => x('POST', '/api/google', { credential: tok });
+  for (const bad of ['x.y.z', token({ aud: 'other-site' }), token({ iss: 'evil.com' }), token({ exp: now - 999 }), token({ email_verified: false }), token({}, other.privateKey), `${b64({ alg: 'none' })}.${b64({ sub: '1', aud: 'my-site' })}.`]) assert.equal((await login(c, bad)).status, 401);
+  assert.equal((await join(c)).status, 403);
+  assert.equal((await login(c, token())).status, 200);
+  const me = (await c('GET', '/api/me')).body; assert.equal(me.user.name, 'Asha Kumari'); assert.equal(me.user.mobile, null);
+  const again = s.client(); await login(again, token()); assert.equal(s.db.get('SELECT COUNT(*) n FROM profiles').n, 1);
+  await joinAdmin(s, admin); assert.equal((await admin('GET', '/api/admin')).status, 200);
+  assert.equal((await c('GET', '/api/admin')).status, 404);
+});
+
+test('leaderboard: marks and practice days count, repeats and empty papers do not, and a student can hide', async (t) => {
+  const s = await site(null); t.after(s.close);
+  const [a, b] = [s.client(), s.client()]; await join(a); await b('POST', '/api/register', { name: 'Ravi Shankar Verma', mobile: '9876543211', password: 'long-enough' });
+  assert.equal((await s.client()('GET', '/api/leaders')).status, 401);
+  const id = (m) => s.db.get('SELECT id FROM users WHERE mobile = ?', m).id, day = 86400000;
+  const add = (user, exam, ago, pct, counts = 1) => { const k = crypto.randomUUID(); s.db.run('INSERT INTO attempts (id, user_id, mock_id, started, ends, submitted) VALUES (?,?,?,?,?,?)', k, user, 'x', 0, 0, 1); s.db.run('INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?)', k, user, exam, Date.now() - ago * day, pct, 1, 1, 25, counts, '[]'); };
+  const [x, y] = [id('9876543210'), id('9876543211')], exam = (await a('GET', '/api/catalogue')).body.exams[0].id;
+  for (const d of [0, 0, 0]) add(x, exam, d, 80); for (const d of [0, 1, 2, 3, 4, 5]) add(y, exam, d, 76); add(x, exam, 1, 100, 0); add(x, exam, 45, 100);
+  const l = (await a('GET', `/api/leaders?exams=${exam}`)).body;
+  assert.deepEqual(l.top.map((r) => [r.rank, r.name, r.points, r.me]), [[1, 'Ravi V.', 62.2, false], [2, 'Asha', 57.5, true]]);
+  assert.ok(!/9876543|user/.test(JSON.stringify(l))); assert.equal(l.me.rank, 2);
+  await b('PUT', '/api/profile', { hidden: true });
+  assert.deepEqual((await a('GET', '/api/leaders')).body.top.map((r) => r.name), ['Asha']);
+  assert.equal((await a('GET', '/api/progress')).body.rows.length, 5);
 });

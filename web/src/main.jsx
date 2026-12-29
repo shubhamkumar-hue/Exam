@@ -11,6 +11,7 @@ import { themeOf } from './themes.js';
 import { Home, Exams, Category, Exam } from './pages/store.jsx';
 import { Login, My, Mistakes, Help, Admin } from './pages/account.jsx';
 import { Cart } from './pages/cart.jsx';
+import { Leaders } from './pages/leaders.jsx';
 import { Test } from './pages/test.jsx';
 import { Result } from './pages/result.jsx';
 
@@ -53,7 +54,7 @@ function Site() {
     const cart = me.cart.map(mock).filter((m) => m && m.price > 0 && !me.owned.includes(m.id) && !busy.has(m.id));
     return {
       cart, addToCart: (mocks) => setCart(unique([...me.cart, ...mocks.map((m) => m.id)])), dropFromCart: (m) => setCart(me.cart.filter((x) => x !== m.id)),
-      me, exams: c.exams, mocks: c.mocks, payments: c.payments, exam, mock, refresh,
+      me, exams: c.exams, mocks: c.mocks, payments: c.payments, google: c.google, exam, mock, refresh,
       themeFor: (mockId) => themeOf(exam(mock(mockId)?.exam_id)?.category),
       owns: (m) => m.free || me.owned.includes(m.id),
       buy: (mocks) => setShop({ step: 'pay', mocks }), plan: (m) => setShop({ step: 'plan', mocks: [m] }),
@@ -74,7 +75,7 @@ function Site() {
     {!bare && <Header route={route} />}
     <State s={{ ...cat, retry: load }}>{() =>
       !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
-      page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes /> :
+      page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
       page === 'admin' && me.user?.admin ? <Admin /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
     </State>

@@ -25,6 +25,10 @@ export const api = {
   me: () => get('/api/me'),
   register: (b) => post('/api/register', b),
   login: (b) => post('/api/login', b),
+  google: (credential) => post('/api/google', { credential }),
+  profile: (b) => put('/api/profile', b),
+  leaders: (exams) => get(`/api/leaders?exams=${exams.map(encodeURIComponent).join()}`),
+  progress: () => get('/api/progress'),
   logout: () => post('/api/logout'),
   /** Resolves to true once the mocks are the student's, or false if the student closed the payment window. */
   async buy(mocks, { user, title, color, brand }) {
@@ -34,7 +38,7 @@ export const api = {
     const paid = await new Promise((ok) => {
       const rz = new window.Razorpay({
         key: o.key, order_id: o.providerOrder, amount: o.amount, currency: 'INR', name: brand, description: title,
-        prefill: { name: user.name, contact: `+91${user.mobile}` }, theme: { color },
+        prefill: { name: user.name, ...(user.mobile && { contact: `+91${user.mobile}` }) }, theme: { color },
         handler: ok, modal: { ondismiss: () => ok(null) },
       });
       rz.open();

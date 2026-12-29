@@ -1,5 +1,6 @@
 // Runs the whole site inside one browser, with no server and no money: the private preview, and the open site on GitHub Pages.
 import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, publicPaper, sectionWindows, withExamRules } from '../../../shared/engine.js';
+import { feedback, streak, summary } from '../../../shared/progress.js';
 
 const open = import.meta.env.MODE === 'demo';
 const KEY = open ? 'paanch-baje-open-1' : 'paanch-baje-preview-1';
@@ -16,6 +17,13 @@ const find = async (id) => { const c = await load(), m = c.mocks.find((x) => x.i
 const attempt = (id) => { const a = mem.attempts.find((x) => x.id === id); if (!a) throw new Error('Attempt not found.'); return a; };
 const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times); Object.assign(a, { submitted: Math.min(now, a.ends), score: r.score, max: r.max }); keep(); };
 
+/** This browser's marked papers, newest first. */
+async function rows() {
+  const out = [];
+  for (const a of mem.attempts.filter((x) => x.submitted)) { const m = await find(a.mock_id).catch(() => null); if (m) out.push({ id: a.id, ...summary(m, mark(m, a.state.answers, a.state.times), a) }); }
+  return out.sort((a, b) => b.submitted - a.submitted);
+}
+
 export const api = {
   preview: true,
   // The open site has free sets only. Sign-in is a name kept in the student's own browser, until the real site has an address.
@@ -27,7 +35,7 @@ export const api = {
     const mocks = c.mocks.filter((m) => !checkMock(m, c.exams).length);
     // Full mocks are listed with their price. Their questions are never in this file.
     const listed = (c.listed || []).map((m) => ({ ...m, price: c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null }));
-    return { payments: open ? null : 'preview', exams: c.exams, mocks: mocks.map((m) => ({
+    return { payments: open ? null : 'preview', google: open ? import.meta.env.VITE_GOOGLE_CLIENT_ID || null : null, exams: c.exams, mocks: mocks.map((m) => ({
       id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min, free: !!m.free, sample: !!m.sample, mix: m.mix, leaves_out: m.leaves_out || undefined,
       questions: allQuestions(m).length, marks: allQuestions(m).reduce((n, q) => n + q.marks, 0),
       price: m.free ? 0 : c.exams.find((e) => e.id === m.exam_id)?.price_inr ?? null })).concat(listed) };
@@ -38,6 +46,9 @@ export const api = {
   },
   async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', ...(!open && { mobile: String(mobile) }) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
+  /** With no server, Google's token only gives the name to show. Nothing private depends on it. */
+  async google(token) { const body = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); mem.user = { name: body.name || 'Student' }; keep(); },
+  async progress() { const list = await rows(); return { rows: list, streak: streak(list) }; },
   async logout() { mem.user = null; keep(); },
   async buy(mocks) {
     mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
@@ -61,7 +72,8 @@ export const api = {
   },
   async save(id, state) { const a = attempt(id); if (a.submitted) return { closed: true }; a.state = cleanState(await find(a.mock_id), state); keep(); return { ok: true, now: Date.now() }; },
   async submit(id, state) { const a = attempt(id), m = await find(a.mock_id); if (!a.submitted) { a.state = cleanState(m, state); finish(a, m, Date.now()); } return { id }; },
-  async result(id) { const a = attempt(id); return buildResult(await find(a.mock_id), a, { standing: null }); },
+  async result(id) { const a = attempt(id); const m = await find(a.mock_id), before = (await rows()).filter((x) => x.exam_id === m.exam_id && x.submitted < a.submitted);
+    return buildResult(m, a, { standing: null, feedback: feedback({ marks: mark(m, a.state.answers, a.state.times), minutes: m.duration_min, skip: m.skip_option?.text.en, before }) }); },
   async mistakes() {
     const seen = new Set(), items = [];
     for (const a of mem.attempts.filter((x) => x.submitted).sort((x, y) => y.submitted - x.submitted)) {

@@ -15,6 +15,8 @@ export const config = {
   razorpay: { keyId: env.RAZORPAY_KEY_ID || '', keySecret: env.RAZORPAY_KEY_SECRET || '', webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || '' },
   // Payment to your own UPI ID. You confirm each one on the Sales page.
   upi: { id: (env.UPI_ID || '').trim(), name: (env.UPI_NAME || 'Paanch Baje').trim(), qrFile: path.resolve(root, env.UPI_QR_FILE || 'data/upi-qr.png') },
+  // With a client ID, every student signs in with Google. Without one, by mobile number and password.
+  googleClientId: (env.GOOGLE_CLIENT_ID || '').trim(),
   adminMobiles: (env.ADMIN_MOBILES || '').split(',').map((s) => s.trim()).filter(Boolean),
   trustProxy: env.TRUST_PROXY === '1',
 };

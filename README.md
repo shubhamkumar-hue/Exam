@@ -31,6 +31,23 @@ The mock papers are not in this repository, because they hold the answers. Keep 
 
 `VITE_SUPPORT_EMAIL`, `VITE_LEGAL_NAME` and `VITE_ADDRESS` are read when the site is built. The name is in `web/src/brand.js`.
 
+## Sign in with Google
+
+Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in with Google. The admin keeps signing in by mobile number and password at `/login/admin`.
+
+1. Open https://console.cloud.google.com and make a project.
+2. Under **Google Auth Platform**, fill in the app name and a support email. Choose **External**, then publish the app.
+3. Under **Clients**, create a client of type **Web application**.
+4. Under **Authorised JavaScript origins**, add `http://localhost`, `http://localhost:3000` and the real address of the site. No redirect address is needed.
+5. Copy the **Client ID** into `.env` as `GOOGLE_CLIENT_ID=...` and restart. The client secret is not used: do not store it here.
+
+## Leaderboard and feedback
+
+- The board covers the last 30 days: up to 70 points for marks and up to 30 for days practised. It needs 3 counted papers.
+- Only the first sitting of a paper counts, with at least 40% answered and at least 4 seconds per answer on average.
+- Others see a first name and an initial. A student can hide from the board.
+- Feedback and progress are sent only to the student they belong to. The rules are in `shared/progress.js`.
+
 ## How it fits together
 
 - `shared/engine.js`: section timing, marking and content checks. Used by the server and the preview.

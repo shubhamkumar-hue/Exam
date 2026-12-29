@@ -34,6 +34,16 @@ export function openDb(file) {
     -- The free set written for one student, kept so it never changes under them.
     CREATE TABLE IF NOT EXISTS papers (
       user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (user_id, mock_id));
+    -- The Google account behind a student, and whether they want to stay off the leaderboard.
+    CREATE TABLE IF NOT EXISTS profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, google TEXT UNIQUE, email TEXT, hide INTEGER NOT NULL DEFAULT 0);
+    -- One line for each marked paper, for the leaderboard and for progress over time.
+    CREATE TABLE IF NOT EXISTS results (
+      attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), exam_id TEXT NOT NULL, submitted INTEGER NOT NULL,
+      pct REAL NOT NULL, right INTEGER NOT NULL, wrong INTEGER NOT NULL, total INTEGER NOT NULL, counts INTEGER NOT NULL, topics TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS results_time ON results(submitted);
+    CREATE INDEX IF NOT EXISTS results_user ON results(user_id, submitted);
+    -- How many students have had each question of the bank. The builder picks the least used first.
+    CREATE TABLE IF NOT EXISTS bank_uses (item TEXT PRIMARY KEY, n INTEGER NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS orders_utr ON orders(payment) WHERE provider = 'upi' AND payment IS NOT NULL AND status <> 'rejected';
     CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, question_id TEXT NOT NULL,

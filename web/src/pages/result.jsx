@@ -37,17 +37,12 @@ export function Result({ id }) {
 const label = { right: 'Right', wrong: 'Wrong', skipped: 'Not answered', blank: 'Left unmarked', notCounted: 'Not counted' };
 
 function Sheet({ d, app }) {
-  const { mock, marks, attempt, standing, solutions } = d;
+  const { mock, marks, attempt, standing, solutions, feedback: fb } = d;
   const exam = app.exam(mock.exam_id);
   const [show, setShow] = useState(marks.wrong ? 'wrong' : 'all'), [sec, setSec] = useState(''), [lang, setLang] = useState('en'), [n, setN] = useState(10);
   const qs = useMemo(() => { const m = new Map(marks.questions.map((q) => [q.id, q])); let i = 0; return mock.sections.flatMap((x) => x.questions.map((q) => ({ ...q, no: ++i, sec: x, r: m.get(q.id), group: x.groups.find((g) => g.id === q.group_id) }))); }, [d]);
   const list = qs.filter((q) => (show === 'all' || q.r.status === show) && (!sec || q.sec.id === sec));
-  const lostMarks = (t) => t.max - t.score;
-  const fix = marks.topics.filter((t) => lostMarks(t) > 0.001).sort((a, b) => (b.wrong > 0) - (a.wrong > 0) || lostMarks(b) - lostMarks(a)).slice(0, 4);
-  const slow = qs.filter((q) => q.r.status === 'wrong' && q.r.time >= 90).sort((a, b) => b.r.time - a.r.time);
-  const ifLeft = Math.round((marks.score + marks.lost) * 100) / 100;
   const pick = (k) => { setShow(k); setN(10); };
-  const tested = marks.right + marks.wrong + marks.notCounted;
   return <main style={themeStyle(exam?.category)}>
     <section class="score"><div class="wrap">
       <div class="score-main"><p>{paperName(exam, mock)}</p><h1>{num(marks.score)}<small> of {num(marks.max)}</small></h1>
@@ -57,11 +52,12 @@ function Sheet({ d, app }) {
 
     <section class="wrap band two">
       <div><h2>Section by section</h2><div class="weights one">{marks.sections.map((x) => <div key={x.id} class="secrow"><p><strong>{x.name}</strong><b>{num(x.score)} of {num(x.max)}</b></p><div class="stack3" role="img" aria-label={`${x.right} right, ${x.wrong} wrong, ${x.skipped} not answered`}><i class="ok" style={{ flex: x.right }} /><i class="no" style={{ flex: x.wrong }} /><i style={{ flex: x.skipped + x.blank + x.notCounted }} /></div><p class="muted">{x.right} right, {x.wrong} wrong, {x.skipped + x.blank} not answered{x.notCounted ? `, ${x.notCounted} not counted` : ''}. {spell(x.time)}.</p></div>)}</div></div>
-      <div><h2>What to work on next</h2>
-        {tested === 0 ? <p>You did not answer any question, so there is nothing to compare yet. Sit it again when you have the full time.</p> : <>
-        {fix.length ? <ol class="fix">{fix.map((t) => <li key={t.section + t.topic}><strong>{t.topic}</strong><span>{t.right} of {t.total} right. {num(Math.round(lostMarks(t) * 100) / 100)} marks to gain.{t.time >= t.total ? ` About ${spell(t.time / t.total)} each.` : ''}</span></li>)}</ol> : <p>Full marks. Take the next paper.</p>}
-        {marks.lost > 0 && <p>{mock.skip_option ? `Choosing "${say(mock.skip_option.text, 'en')}" on your ${count(marks.wrong, 'wrong answer')} and ${count(marks.blank, 'unmarked question')} would have given you ${num(ifLeft)}.` : `Leaving your ${count(marks.wrong, 'wrong answer')} blank would have given you ${num(ifLeft)}.`}</p>}
-        {slow.length > 0 && <p>You spent over a minute and a half on {count(slow.length, 'question')} that went wrong. The longest was question {slow[0].no}, {spell(slow[0].r.time)}. In the exam, leave such questions and come back.</p>}</>}
+      <div class="feedback"><h2>Your personal feedback</h2><p class="muted">Only you can see this.</p>
+        <p class="fb-head">{fb.head}</p>
+        {fb.strong.length > 0 && <><h3>What you are good at</h3><ul class="fb-good">{fb.strong.map((t) => <li key={t.topic}><strong>{t.topic}</strong>, {t.text}</li>)}</ul></>}
+        {fb.fix.length > 0 && <><h3>What to fix first</h3><ol class="fix">{fb.fix.map((t) => <li key={t.topic}><strong>{t.topic}</strong><span>{t.text}</span></li>)}</ol></>}
+        {fb.habits.length > 0 && <><h3>How you took the paper</h3><ul class="fb-list">{fb.habits.map((t) => <li key={t}>{t}</li>)}</ul></>}
+        {fb.plan.length > 0 && <><h3>Your next steps</h3><ol class="fb-list num">{fb.plan.map((t) => <li key={t}>{t}</li>)}</ol></>}
         <p>{attempt.exits.length ? `You left the exam screen ${count(attempt.exits.length, 'time')}, for ${spell(attempt.exits.reduce((a, e) => a + e.away, 0))} in all.` : 'You never left the exam screen.'}</p>
       </div>
     </section>

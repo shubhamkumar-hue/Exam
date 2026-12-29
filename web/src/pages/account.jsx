@@ -5,12 +5,16 @@ import { calendarLink, count, go, letter, Link, paperName, rupees, say, useApp, 
 import { themeStyle } from '../themes.js';
 import { Busy, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 import { Dawn, Student } from '../ui/dawn.jsx';
+import { GoogleButton } from '../ui/google.jsx';
+import { Progress } from './leaders.jsx';
 import { Solution } from './result.jsx';
 
-export function AccountForm({ done }) {
+export function AccountForm({ done, admin }) {
   const app = useApp();
-  const [mode, setMode] = useState('new'), [f, setF] = useState({ name: '', mobile: '', password: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState(admin ? 'old' : 'new'), [f, setF] = useState({ name: '', mobile: '', password: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const bind = (k) => ({ id: `acc-${k}`, value: f[k], onInput: (e) => setF({ ...f, [k]: e.currentTarget.value }) });
+  if (app.google && !admin) return <div class="form"><GoogleButton clientId={app.google} done={async () => { await app.refresh(); done(); }} />
+    <p class="muted">{api.open ? 'We only read your name, and it stays on this device.' : 'Google gives us your name and email, nothing else. The leaderboard shows your first name and an initial, and you can hide yourself any time.'}</p></div>;
   // The open site has nowhere to keep an account, so it asks for a name and never for a number or password.
   if (api.open) return <form class="form" onSubmit={async (e) => {
     e.preventDefault(); setErr('');
@@ -24,7 +28,7 @@ export function AccountForm({ done }) {
     setBusy(true);
     try { await (mode === 'new' ? api.register(f) : api.login(f)); await app.refresh(); done(); } catch (x) { setErr(x.message); setBusy(false); }
   }}>
-    <div class="seg" role="group" aria-label="New or existing account"><button type="button" aria-pressed={mode === 'new'} onClick={() => setMode('new')}>I am new</button><button type="button" aria-pressed={mode === 'old'} onClick={() => setMode('old')}>I have an account</button></div>
+    {!admin && <div class="seg" role="group" aria-label="New or existing account"><button type="button" aria-pressed={mode === 'new'} onClick={() => setMode('new')}>I am new</button><button type="button" aria-pressed={mode === 'old'} onClick={() => setMode('old')}>I have an account</button></div>}
     {mode === 'new' && <label>Your name<input {...bind('name')} autocomplete="name" required minLength="2" maxLength="60" /></label>}
     <label>Mobile number<input {...bind('mobile')} type="tel" inputmode="numeric" autocomplete="username" required placeholder="10 digits" /></label>
     <label>Password<input {...bind('password')} type="password" autocomplete={mode === 'new' ? 'new-password' : 'current-password'} required maxLength="100" /></label>
@@ -36,10 +40,11 @@ export function AccountForm({ done }) {
 }
 
 export function Login({ back }) {
+  const app = useApp(), admin = back[0] === 'admin' && !!app.google;
   const paper = back[0] === 'test';
   useEffect(() => { if (api.site) location.href = [api.site, 'login', ...back.map(encodeURIComponent)].join('/'); }, []);
   if (api.site) return <main class="wrap pad"><p class="muted" role="status">Opening sign-in</p></main>;
-  return <main class="enter"><section><h1>{paper ? 'One step before your paper' : api.open ? 'Sign in' : 'Your account'}</h1><p>{api.open ? (paper ? 'Sign in to start. Your paper opens next.' : 'Sign in to start papers and see your results.') : paper ? 'Make a free account so your answers and result are saved. Your paper opens next.' : 'Your mocks, slots and results stay with your mobile number.'}</p><AccountForm done={() => go(...(back.length ? back : ['my']))} /></section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
+  return <main class="enter"><section><h1>{paper ? 'One step before your paper' : api.open ? 'Sign in' : admin ? 'Admin' : app.google ? 'Sign in' : 'Your account'}</h1><p>{admin ? 'For the owner of the site, with mobile number and password.' : api.open ? (paper ? 'Sign in to start. Your paper opens next.' : 'Sign in to start papers and see your results.') : paper ? app.google ? 'Sign in with Google so your answers and result are saved. Your paper opens next.' : 'Make a free account so your answers and result are saved. Your paper opens next.' : app.google ? 'Your mocks, cart, results and rank stay with your Google account.' : 'Your mocks, slots and results stay with your mobile number.'}</p><AccountForm key={String(admin)} admin={admin} done={() => go(...(back.length ? back : ['my']))} /></section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
 }
 
 function away(ms) {
@@ -68,6 +73,7 @@ export function My() {
     <div class="wrap pad">{!focus && <h1>My mocks</h1>}
       {me.checking?.map((o) => <p key={o.id} class="checking">We are checking your payment of {rupees(o.amount / 100)}, reference {o.utr}. {count(o.mocks.length, 'mock')} will open when it is matched.</p>)}
       {!list.length ? <div class="empty"><p>No papers yet. {api.open ? 'Pick your exam and start a free set.' : 'Pick your exam, buy one mock and book a time for it.'}</p><Link class="btn" to={['exams']}>Choose an exam</Link></div> : <section><h2>Your papers</h2><ul class="mocks">{list.map((m) => <li key={m.id} style={themeStyle(app.exam(m.exam_id)?.category)}><div><strong><i class="swatch" />{nameOf(m)}</strong><span>{me.schedules[m.id] ? `Booked for ${when(me.schedules[m.id])}` : `${count(m.questions, 'question')}, ${m.duration_min} minutes`}</span></div><b /><div class="row"><button class="btn" onClick={() => app.sit(m.id)}>{tried.has(m.id) ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>{me.schedules[m.id] ? 'Change time' : 'Schedule'}</button></div></li>)}</ul></section>}
+      {done.length > 0 && <Progress />}
       {done.length > 0 && <section><h2>Your results</h2><ul class="results">{done.map((a) => { const m = app.mock(a.mock_id); const pc = Math.max(0, Math.round((a.score / a.max) * 100)); return <li key={a.id} style={themeStyle(app.exam(m.exam_id)?.category)}><Link to={['result', a.id]}><span><strong>{nameOf(m)}</strong><span>{when(a.submitted)}</span></span><i><b style={{ width: `${pc}%` }} /></i><em>{a.score} of {a.max}</em></Link></li>; })}</ul></section>}
     </div></main>;
 }
@@ -109,7 +115,7 @@ const pages = {
     <h2>After the paper</h2><p>You see your marks, the time you spent, and a worked answer for each question. Where we have checked it, we also name a book, or a year in which a similar type of question came.{!api.open && ' If an answer looks wrong to you, report it from the same page.'}</p></>],
   refunds: ['Refunds', <><p>If you paid and the mock did not open in your account within 24 hours, or you were charged twice, you get a full refund to the same payment method.</p><p>If a paper has a fault that stops you from finishing it, write to us within 7 days and choose a refund or another paper.</p><p>Once you have started a paper without a fault, it cannot be refunded.</p></>],
   terms: ['Terms', <><p>{brand.name} {api.open ? 'gives free practice sets' : 'sells practice papers'}. They follow the published pattern of each exam. Unless a question or paper names the official paper it came from, it is written by us for practice. We are not connected with any exam body, and we do not promise a score, a rank or a job.</p><p>{api.open ? 'The sets are' : 'Your purchase is'} for your own use. Please do not copy, share or resell the questions.</p>{!api.open && <p>You are responsible for the details you give and for keeping your password private.</p>}</>],
-  privacy: ['Privacy', api.open ? <><p>You sign in with your name only. We do not ask for your mobile number, a password or payment details.</p><p>Your name, answers, booked slots and results and your cart are saved only in this browser. If you clear your browser data or change device, they are gone.</p><p>During a paper, the page notes when you leave the full-screen window, to show it in your result. It does not use your camera, microphone or screen.</p><p>The page is hosted on GitHub, which may record visits, such as your IP address, under its own privacy policy.</p></> : <><p>We keep your name, mobile number, purchases, booked slots and answers, so that your papers and results work. Your password is stored in scrambled form.</p><p>Payments are handled by the payment company. We never see or keep your card or UPI PIN.</p><p>During a paper we note when you leave the full-screen window. We do not use your camera, microphone or screen.</p><p>We do not sell your details. To have your account deleted, write to {mail}.</p></>],
+  privacy: ['Privacy', api.open ? <><p>You sign in with your name only. We do not ask for your mobile number, a password or payment details.</p><p>Your name, answers, booked slots and results and your cart are saved only in this browser. If you clear your browser data or change device, they are gone.</p><p>During a paper, the page notes when you leave the full-screen window, to show it in your result. It does not use your camera, microphone or screen.</p><p>The page is hosted on GitHub, which may record visits, such as your IP address, under its own privacy policy.</p></> : <><p>We keep your name, your email from Google or your mobile number, and your purchases, booked slots and answers, so that your papers and results work. We never see your Google password. A password made on this site is stored in scrambled form.</p><p>The leaderboard shows other students your first name, one initial, points, average marks and days practised. You can hide yourself on the Leaderboard page. Your feedback and answers are shown only to you.</p><p>Payments are handled by the payment company. We never see or keep your card or UPI PIN.</p><p>During a paper we note when you leave the full-screen window. We do not use your camera, microphone or screen.</p><p>We do not sell your details. To have your account deleted, write to {mail}.</p></>],
   contact: ['Contact', <><p>Write to {mail}. Include your mobile number and the name of the paper.</p>{brand.legalName && <p>{brand.legalName}<br />{brand.address}</p>}</>],
 };
 export function Help({ page }) { const [title, body] = pages[page] || pages.how; return <main class="wrap pad read"><h1>{title}</h1>{body}</main>; }

@@ -6,6 +6,7 @@ import { maths, dataSet } from './maths.js';
 import { reasoning, seating } from './reasoning.js';
 import { facts } from './facts.js';
 import { byAge, make as fromPattern, RECIPE } from './kit.js';
+import { kindsFor, makeOwn } from './bank.js';
 
 export const FREE_SIZE = 25, FREE_SETS = 3;
 export const freeId = (examId, no) => `free-${no}-${examId}`;
@@ -61,10 +62,12 @@ function split(total, weights) {
 }
 
 /** Sections a set can hold: passage sections only where we have written passages. */
-export const covered = (exam, patterns = []) => exam.sections.filter((s) => !passages[exam.id]?.includes(s.id) || patterns.some((p) => p.section === s.id));
+export const covered = (exam, patterns = [], bank = []) => exam.sections.filter((s) => !passages[exam.id]?.includes(s.id) || patterns.some((p) => p.section === s.id) || bank.some((b) => kindsFor(exam, s, 'Reading').includes(b.kind)));
+/** How hard our own questions are, over a whole paper. */
+const LEVELS = { easy: 0.25, medium: 0.5, hard: 0.25 };
 
-export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, title, avoid = [] }) {
-  const r = rng(seed), n = exam.options_per_question || 4, secs = covered(exam, patterns), used = new Set(avoid);
+export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(), size = FREE_SIZE, id, title, avoid = [], free = true }) {
+  const r = rng(seed), n = exam.options_per_question || 4, secs = covered(exam, patterns, bank), used = new Set(avoid);
   const perQuestion = exam.duration_min / exam.sections.reduce((a, s) => a + s.questions, 0);
   const counts = split(size, secs.map((s) => s.questions));
   // The exam's own balance of easy, medium and hard, as its past types show it.
@@ -73,11 +76,11 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
   const plan = secs.map((s, si) => {
     const mine = patterns.filter((p) => p.section === s.id), writes = !passages[exam.id]?.includes(s.id);
     const parts = (exam.weightage || []).filter((w) => w.section === s.id).map((w) => ({ label: w.topic, weight: (w.min + w.max) / 2, make: writes ? makersFor(w.topic) : null }))
-      .filter((p) => p.make || mine.some((x) => x.area === p.label));
+      .filter((p) => p.make || mine.some((x) => x.area === p.label) || bank.some((b) => kindsFor(exam, s, p.label).includes(b.kind)));
     if (!parts.length) parts.push({ label: null, weight: 1, make: writes ? sections[s.id] || general : null });
     // A weightage that only says "passages" still leaves us our own kinds of question for the section.
     if (writes && sections[s.id] && !parts.some((p) => p.make)) for (const p of parts) p.make = sections[s.id];
-    if (home[exam.id]) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
+    if (home[exam.id] || (exam.id === 'wbcs-pre' && bank.length)) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
     split(counts[si], parts.map((p) => p.weight)).forEach((left, i) => { parts[i].left = left; });
     return { s, mine, parts, groups: [], got: [], left: () => parts.reduce((a, p) => a + p.left, 0) };
   });
@@ -90,7 +93,7 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
     for (const q of list) {
       const key = keyOf(q, gid && own ? gid : '');
       if (used.has(key)) continue;
-      used.add(key); sec.got.push({ part: sec.parts.indexOf(part), q: { ...q, group_id: gid, marks: sec.s.marks_per_q, negative: sec.s.negative } }); added++;
+      used.add(key); sec.got.push({ part: sec.parts.indexOf(part), q: { ...q, group_id: gid, marks: sec.s.marks_per_q, negative: q.type === 'numeric' ? 0 : sec.s.negative } }); added++;
     }
     part.left -= added;
     return added;
@@ -119,6 +122,24 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
     spent += left;
     for (const loose of [false, false, true, true]) for (const p of r.shuffle(ages[age]).sort((a, b) => needy(b) - needy(a))) { if (left < 1) break; left -= usePattern(p, left, loose); }
   }
+
+  // Our own bank next: the kind this topic has least of, at the level the paper still needs, and the question fewest students have had.
+  const did = new Set(), have = { easy: 0, medium: 0, hard: 0 };
+  const draw = (sec, part, kinds) => {
+    const n4 = {}, items = r.shuffle(bank.filter((b) => kinds.includes(b.kind)));
+    for (let t = 0; part.left > 0 && t < 400; t++) {
+      const total = have.easy + have.medium + have.hard + 1, score = (b) => (n4[b.kind] || 0) * 10 + Math.max(0, have[b.level] / total - LEVELS[b.level]) * 40 + (uses.get(b.id) || 0) * 3;
+      let best = null, low = Infinity;
+      for (const b of items) if (!did.has(b.id)) { const x = score(b); if (x < low) { low = x; best = b; } }
+      if (!best) break;
+      did.add(best.id);
+      const made = makeOwn(best, r, n);
+      if (!made || (made.group && part.left < Math.min(3, made.questions.length)) || made.questions.some((q) => q.type === 'mcq' && q.options.length !== n)) continue;
+      const got = add(sec, part, made.questions.slice(0, part.left), made.group);
+      if (got) { n4[best.kind] = (n4[best.kind] || 0) + got; have[best.level] += got; }
+    }
+  };
+  if (bank.length) for (const sec of plan) for (const part of sec.parts) draw(sec, part, kindsFor(exam, sec.s, part.label));
 
   for (const sec of plan) {
     const levels = { easy: 0, medium: 0, hard: 0 };
@@ -155,9 +176,18 @@ export function buildSet(exam, seed, { patterns = [], size = FREE_SIZE, id, titl
 
   const built = plan.filter((x) => x.got.length).map(({ s, groups, got }) => {
     const questions = got.sort((a, b) => a.part - b.part).map((x) => x.q);
-    return { id: s.id, name: s.name, duration_min: exam.section_mode === 'locked' ? Math.max(2, Math.round(questions.length * (s.duration_min ? s.duration_min / s.questions : perQuestion))) : null, groups: groups.filter((g) => questions.some((q) => q.group_id === g.id)), questions: questions.map((q, i) => ({ ...q, id: `${id}-${s.id}-${i + 1}`, reference: q.reference ?? null, svg: q.svg ?? null, tip: q.tip ?? null })) };
+    return { id: s.id, name: s.name, duration_min: !free ? (exam.section_mode === 'locked' ? s.duration_min ?? null : null) : exam.section_mode === 'locked' ? Math.max(2, Math.round(questions.length * (s.duration_min ? s.duration_min / s.questions : perQuestion))) : null, groups: groups.filter((g) => questions.some((q) => q.group_id === g.id)), questions: questions.map((q, i) => ({ ...q, id: `${id}-${s.id}-${i + 1}`, reference: q.reference ?? null, svg: q.svg ?? null, tip: q.tip ?? null })) };
   });
   const total = built.reduce((a, s) => a + s.questions.length, 0);
-  return { schema_version: 1, id, exam_id: exam.id, title, languages: exam.languages, free: true, personal: true, leaves_out: exam.sections.filter((s) => !secs.includes(s)).map((s) => s.name).join(', ') || null, section_mode: exam.section_mode,
-    duration_min: exam.section_mode === 'locked' ? built.reduce((a, s) => a + s.duration_min, 0) : Math.max(5, Math.round(total * perQuestion)), sections: built };
+  return { schema_version: 1, id, exam_id: exam.id, title, languages: exam.languages, free, personal: true, leaves_out: exam.sections.filter((s) => !secs.includes(s)).map((s) => s.name).join(', ') || null, section_mode: exam.section_mode,
+    duration_min: !free ? exam.duration_min : exam.section_mode === 'locked' ? built.reduce((a, s) => a + s.duration_min, 0) : Math.max(5, Math.round(total * perQuestion)), sections: built };
+}
+
+/** A full mock: as many questions as the exam, with the exam's clock. Written for one student. */
+export const fullId = (examId, no) => `${examId}-${String(no).padStart(2, '0')}`;
+export function buildFull(exam, seed, opts) {
+  const size = exam.sections.reduce((a, s) => a + s.questions, 0), m = buildSet(exam, seed, { ...opts, size, free: false });
+  const short = exam.sections.filter((s) => m.sections.find((x) => x.id === s.id)?.questions.length !== s.questions);
+  if (short.length) throw new Error(`${exam.id}: not enough new questions for ${short.map((s) => s.id)}`);
+  return m;
 }

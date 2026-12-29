@@ -40,16 +40,17 @@ export function State({ s, children }) {
 export function Mark() { return <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#ffd98f" /><path d="M16 6v10l5 8.6" fill="none" stroke="#8a4526" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>; }
 
 export function Header({ route }) {
-  const { me, cart } = useApp();
+  const { me, cart, google } = useApp();
   const on = (k) => (route[0] === k ? 'page' : undefined);
   return <header class="top"><div class="wrap">
     <Link class="logo" to={[]}><Mark /><span>{brand.name}</span></Link>
     <nav aria-label="Main">
       <Link to={['exams']} aria-current={on('exams')}>Exams</Link>
+      <Link class="nav-board" to={['leaders']} aria-current={on('leaders')}>Leaderboard</Link>
       {me.user && <><Link to={['my']} aria-current={on('my')}>My mocks</Link><Link to={['mistakes']} aria-current={on('mistakes')}>Mistakes</Link></>}
       {me.user?.admin && <Link to={['admin']} aria-current={on('admin')}>Sales</Link>}
       <Link class="cart-link" to={['cart']} aria-current={on('cart')} aria-label={`Cart, ${cart.length} ${cart.length === 1 ? 'mock' : 'mocks'}`}><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M3 4h2.4l2.3 11h10.2l2.1-8H6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><circle cx="9" cy="19.5" r="1.6" fill="currentColor" /><circle cx="16.5" cy="19.5" r="1.6" fill="currentColor" /></svg>{cart.length > 0 && <b>{cart.length}</b>}</Link>
-      {!me.user && <Link class="btn small" to={['login']}>{api.open && !api.site ? 'Sign in' : 'Create account'}</Link>}
+      {!me.user && <Link class="btn small" to={['login']}>{google || (api.open && !api.site) ? 'Sign in' : 'Create account'}</Link>}
     </nav></div></header>;
 }
 
@@ -57,7 +58,7 @@ export function Footer() {
   const { signOut, me } = useApp();
   return <footer><div class="wrap">
     <div><strong class="logo-text">{brand.name}</strong><p>{brand.line}.</p></div>
-    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user && <button class="link" onClick={signOut}>Log out</button>}</nav>
+    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['leaders']}>Leaderboard</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user && <button class="link" onClick={signOut}>Log out</button>}</nav>
     <p class="fine">Independent practice papers. Not connected with IBPS, SBI, SSC, the Railways, the Armed Forces, any Public Service Commission, the Consortium of NLUs or the IIMs.{api.open ? ' Your answers and results stay in this browser.' : api.preview && ' This is a preview: no money is taken, and what you do stays in this browser.'}</p>
   </div></footer>;
 }

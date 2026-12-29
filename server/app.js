@@ -5,8 +5,10 @@ import express from 'express';
 import { attemptLength, buildResult, cleanState, mark, priceFor, publicPaper, sectionWindows, allQuestions } from '../shared/engine.js';
 import QRCode from 'qrcode';
 import { catalogue } from './content.js';
-import { asked, buildSet, freeId, FREE_SETS } from './questions/index.js';
+import { asked, buildFull, buildSet, FREE_SETS } from './questions/index.js';
 import { checkPassword, cleanMobile, hashPassword, limiter, sessions } from './auth.js';
+import { googleUser } from './google.js';
+import { BOARD, feedback, points, streak, summary } from '../shared/progress.js';
 import { checkoutSignatureOk, createRazorpayOrder, webhookSignatureOk } from './payments.js';
 
 const MIN = 60000;
@@ -27,7 +29,9 @@ export function createApp({ db, content, config, provider }) {
   app.use((req, res, next) => {
     res.set({
       'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.razorpay.com; font-src 'self'; connect-src 'self' https://*.razorpay.com; frame-src https://*.razorpay.com; object-src 'none'; base-uri 'none'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' https://checkout.razorpay.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: https://*.razorpay.com; font-src 'self'; connect-src 'self' https://*.razorpay.com https://accounts.google.com/gsi/; frame-src https://*.razorpay.com https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'",
+      // Google's sign-in window has to be able to answer this page.
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
     });
     if (config.production) res.set('Strict-Transport-Security', 'max-age=31536000');
     next();
@@ -50,26 +54,36 @@ export function createApp({ db, content, config, provider }) {
     if (req.method !== 'GET' && req.get('x-app') !== '1') return res.status(403).json({ error: 'Please reload the page and try again.' });
     res.set('Cache-Control', 'no-store');
     req.user = auth.user(req);
+    // With Google sign-in on, an older mobile login no longer counts, except for the admin.
+    if (req.user && config.googleClientId && !config.adminMobiles.includes(req.user.mobile) && !db.get('SELECT google FROM profiles WHERE user_id = ?', req.user.id)?.google) { req.unlinked = req.user; req.user = null; }
     next();
   });
 
   const need = (req) => { if (!req.user) throw new Oops(401, 'Please log in first.'); return req.user; };
   const needAdmin = (req) => { const u = need(req); if (!config.adminMobiles.includes(u.mobile)) throw new Oops(404, 'Not found.'); return u; };
-  /** A paper by id. A free set is written once for each student and then kept. */
+  const holds = (userId, mockId) => !!db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', userId, mockId);
+  /** A paper by id. Free sets and full mocks are written once for each student, from questions that student has never had, and then kept. */
   function paperFor(userId, mockId, create = false) {
-    const [, no, examId] = /^free-(\d)-(.+)$/.exec(mockId) || [];
-    if (!examId) return content.mock(mockId);
+    const [, no, freeExam] = /^free-(\d)-(.+)$/.exec(mockId) || [], listed = freeExam ? null : content.mock(mockId);
+    if (!freeExam && !listed?.personal) return listed;
+    const examId = freeExam || listed.exam_id;
     const saved = db.get('SELECT body FROM papers WHERE user_id = ? AND mock_id = ?', userId, mockId);
     if (saved) return JSON.parse(saved.body);
-    const exam = create && no >= 1 && no <= FREE_SETS && content.exam(examId);
+    if (!freeExam && !holds(userId, mockId)) return listed;
+    const exam = create && (!freeExam || (no >= 1 && no <= FREE_SETS)) && content.exam(examId);
     if (!exam) return null;
-    const earlier = Array.from({ length: FREE_SETS }, (_, i) => freeId(examId, i + 1)).filter((x) => x !== mockId).map((x) => paperFor(userId, x)).filter(Boolean);
-    const set = buildSet(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), id: mockId, title: `Free set ${no}`, avoid: earlier.flatMap(asked) });
-    db.run('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)', userId, mockId, JSON.stringify(set), Date.now());
+    // Everything this student has had before, in any exam.
+    const avoid = db.all('SELECT body FROM papers WHERE user_id = ?', userId).flatMap((p) => asked(JSON.parse(p.body)));
+    const uses = new Map(db.all('SELECT item, n FROM bank_uses').map((x) => [x.item, x.n]));
+    const set = (freeExam ? buildSet : buildFull)(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), bank: content.bank(exam.id), uses, id: mockId, title: freeExam ? `Free set ${no}` : listed.title, avoid });
+    db.tx(() => {
+      if (!db.run('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)', userId, mockId, JSON.stringify(set), Date.now()).changes) return;
+      for (const item of new Set(set.sections.flatMap((s) => s.questions.map((q) => q.bank)).filter(Boolean))) db.run('INSERT INTO bank_uses VALUES (?,1) ON CONFLICT (item) DO UPDATE SET n = n + 1', item);
+    });
     return paperFor(userId, mockId);
   }
   const needMock = (mockId, user) => { const m = paperFor(user.id, String(mockId), true); if (!m) throw new Oops(404, 'This mock is not available.'); return m; };
-  const owns = (user, mock) => mock.free || !!db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', user.id, mock.id);
+  const owns = (user, mock) => mock.free || holds(user.id, mock.id);
   const parse = (a) => ({ ...a, state: JSON.parse(a.state) });
 
   function settle(order, payment) {
@@ -86,8 +100,13 @@ export function createApp({ db, content, config, provider }) {
   function finish(a, mock, now = Date.now()) {
     const r = mark(mock, a.state.answers, a.state.times);
     const submitted = Math.min(now, a.ends);
-    db.run('UPDATE attempts SET submitted = ?, score = ?, max = ?, ranked = ?, state = ? WHERE id = ? AND submitted IS NULL',
-      submitted, r.score, r.max, a.first && !mock.personal && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
+    const saved = db.run('UPDATE attempts SET submitted = ?, score = ?, max = ?, ranked = ?, state = ? WHERE id = ? AND submitted IS NULL',
+      submitted, r.score, r.max, a.first && !mock.free && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
+    if (saved.changes) keepResult(mock, r, { ...a, submitted });
+  }
+  function keepResult(mock, marks, a) {
+    const x = summary(mock, marks, a);
+    db.run('INSERT OR IGNORE INTO results VALUES (?,?,?,?,?,?,?,?,?,?)', a.id, a.user_id, x.exam_id, x.submitted, x.pct, x.right, x.wrong, x.total, x.counts ? 1 : 0, JSON.stringify(x.topics));
   }
 
   /** Marks papers whose time ended and that were never handed in. */
@@ -106,16 +125,23 @@ export function createApp({ db, content, config, provider }) {
     return { count: n, rank: above + 1, percentile: Math.round((below / n) * 1000) / 10 };
   }
 
+  const resultsOf = (userId) => db.all('SELECT * FROM results WHERE user_id = ? ORDER BY submitted DESC LIMIT 200', userId).map((x) => ({ ...x, topics: JSON.parse(x.topics) }));
+  // Papers marked before results were kept.
+  for (const row of db.all('SELECT a.* FROM attempts a LEFT JOIN results r ON r.attempt_id = a.id WHERE a.submitted IS NOT NULL AND r.attempt_id IS NULL LIMIT 5000')) {
+    const m = paperFor(row.user_id, row.mock_id), a = parse(row);
+    if (m?.sections.length) keepResult(m, mark(m, a.state.answers, a.state.times), a);
+  }
+
   const isAdmin = (u) => config.adminMobiles.includes(u.mobile);
 
-  app.get('/api/catalogue', (req, res) => res.json({ ...catalogue(content), payments: provider }));
+  app.get('/api/catalogue', (req, res) => res.json({ ...catalogue(content), payments: provider, google: config.googleClientId || null }));
 
   app.get('/api/me', (req, res) => {
     if (!req.user) return res.json({ user: null });
     const u = req.user;
     closeExpired(u.id);
     res.json({
-      user: { name: u.name, mobile: u.mobile, admin: isAdmin(u) },
+      user: { name: u.name, mobile: cleanMobile(u.mobile), admin: isAdmin(u), hidden: !!db.get('SELECT hide FROM profiles WHERE user_id = ?', u.id)?.hide },
       owned: db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id),
       cart: db.all('SELECT mock_id FROM carts WHERE user_id = ? ORDER BY created, mock_id', u.id).map((r) => r.mock_id),
       schedules: Object.fromEntries(db.all('SELECT mock_id, at FROM schedules WHERE user_id = ?', u.id).map((r) => [r.mock_id, r.at])),
@@ -125,7 +151,60 @@ export function createApp({ db, content, config, provider }) {
     });
   });
 
+  app.post('/api/google', async (req, res) => {
+    if (!config.googleClientId) throw new Oops(404, 'Google sign-in is not open yet.');
+    if (!ipTries(req.ip)) throw new Oops(429, 'Too many tries. Please wait 15 minutes.');
+    let g;
+    try { g = await googleUser(req.body?.credential, config.googleClientId, config.googleKeys); } catch (e) { console.error(e.message); throw new Oops(502, 'Google did not respond. Please try again.'); }
+    if (!g) throw new Oops(401, 'Google could not confirm this sign-in. Please try again.');
+    const userId = db.tx(() => {
+      const known = db.get('SELECT user_id FROM profiles WHERE google = ?', g.sub);
+      if (known) { db.run('UPDATE profiles SET email = ? WHERE user_id = ?', g.email, known.user_id); return known.user_id; }
+      // Someone still logged in the old way keeps their papers: the Google account is joined to that account.
+      const user = req.unlinked?.id ?? Number(db.run('INSERT INTO users (name, mobile, pass, created) VALUES (?,?,?,?)', g.name, `google:${g.sub}`, '', Date.now()).lastInsertRowid);
+      db.run('INSERT INTO profiles (user_id, google, email) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET google = excluded.google, email = excluded.email', user, g.sub, g.email);
+      return user;
+    });
+    auth.start(res, userId);
+    res.json({ ok: true });
+  });
+
+  app.put('/api/profile', (req, res) => {
+    const u = need(req), hide = req.body?.hidden ? 1 : 0;
+    db.run('INSERT INTO profiles (user_id, hide) VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET hide = excluded.hide', u.id, hide);
+    boards.clear();
+    res.json({ ok: true });
+  });
+
+  /** Everyone who practised in the chosen exams over the last 30 days. Names are cut to a first name and an initial. */
+  const boards = new Map();
+  function board(ids) {
+    const key = ids.join(), old = boards.get(key);
+    if (old && old.until > Date.now()) return old.list;
+    const by = new Map();
+    for (const x of db.all('SELECT user_id, exam_id, submitted, pct, total, counts FROM results WHERE counts = 1 AND submitted > ?', Date.now() - BOARD.days * 86400000)) if (!ids.length || ids.includes(x.exam_id)) by.set(x.user_id, [...(by.get(x.user_id) || []), x]);
+    const rows = [...by].map(([user, list]) => ({ user, ...points(list) })).filter((x) => x.points !== null).sort((a, b) => b.points - a.points || b.marks - a.marks || a.user - b.user);
+    let rank = 0;
+    const list = rows.map((x) => { const u = db.get('SELECT u.name, u.mobile, p.hide FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?', x.user); return { ...x, u }; }).filter((x) => x.u && !x.u.hide && !isAdmin(x.u)).map(({ u, ...x }, i, all) => { rank = i && all[i - 1].points === x.points ? rank : i + 1; const [first, ...rest] = u.name.split(/\s+/); return { ...x, rank, name: rest.length ? `${first} ${rest.at(-1)[0].toUpperCase()}.` : first }; });
+    if (boards.size > 200) boards.clear();
+    boards.set(key, { list, until: Date.now() + 60000 });
+    return list;
+  }
+  app.get('/api/leaders', (req, res) => {
+    const u = need(req), ids = [...new Set(String(req.query.exams || '').split(',').filter((x) => content.exam(x)))].sort();
+    const list = board(ids), mine = resultsOf(u.id).filter((x) => !ids.length || ids.includes(x.exam_id));
+    const show = ({ user, ...x }) => ({ ...x, me: user === u.id });
+    res.json({ total: list.length, top: list.slice(0, 50).map(show), me: { ...points(mine), rank: list.find((x) => x.user === u.id)?.rank ?? null } });
+  });
+
+  /** For the student alone. */
+  app.get('/api/progress', (req, res) => {
+    const u = need(req), rows = resultsOf(u.id);
+    res.json({ rows: rows.map(({ user_id, attempt_id, ...x }) => x), streak: streak(rows) });
+  });
+
   app.post('/api/register', async (req, res) => {
+    if (config.googleClientId) throw new Oops(403, 'Please sign in with Google.');
     if (!ipTries(req.ip)) throw new Oops(429, 'Too many tries. Please wait 15 minutes.');
     const name = String(req.body?.name ?? '').trim().slice(0, 60), mobile = cleanMobile(req.body?.mobile), pass = String(req.body?.password ?? '');
     if (name.length < 2) throw new Oops(400, 'Please enter your name.');
@@ -144,6 +223,7 @@ export function createApp({ db, content, config, provider }) {
   app.post('/api/login', async (req, res) => {
     const mobile = cleanMobile(req.body?.mobile);
     if (!ipTries(req.ip) || !loginTries(mobile || req.ip)) throw new Oops(429, 'Too many tries. Please wait 15 minutes.');
+    if (config.googleClientId && !config.adminMobiles.includes(mobile)) throw new Oops(403, 'Please sign in with Google.');
     const u = mobile && db.get('SELECT * FROM users WHERE mobile = ?', mobile);
     if (!(await checkPassword(String(req.body?.password ?? '').slice(0, 100), u?.pass))) throw new Oops(401, 'The mobile number or password is not right.');
     auth.start(res, u.id);
@@ -284,7 +364,9 @@ export function createApp({ db, content, config, provider }) {
   app.get('/api/attempts/:id/result', (req, res) => {
     const a = myAttempt(req), mock = needMock(a.mock_id, req.user);
     if (!a.submitted) throw new Oops(409, 'This paper is not submitted yet.');
-    res.json(buildResult(mock, a, { standing: standing(a) }));
+    const extra = { standing: standing(a) }, before = resultsOf(a.user_id).filter((x) => x.exam_id === mock.exam_id && x.submitted < a.submitted);
+    const marks = mark(mock, a.state.answers, a.state.times);
+    res.json(buildResult(mock, a, { ...extra, feedback: feedback({ marks, minutes: mock.duration_min, skip: mock.skip_option?.text.en, before }) }));
   });
 
   /** Questions the student last got wrong, newest first. */
@@ -336,7 +418,7 @@ export function createApp({ db, content, config, provider }) {
       revenue: { all: paid.reduce((n, o) => n + o.amount, 0) / 100, week: since(7 * 86400000), day: since(86400000) },
       attempts: db.get('SELECT COUNT(*) n FROM attempts WHERE submitted IS NOT NULL').n,
       exams: Object.entries(byExam).map(([exam, v]) => ({ exam, sold: v.sold, amount: Math.round(v.amount) / 100 })).sort((a, b) => b.amount - a.amount),
-      checking: db.all("SELECT o.id, o.mocks, o.amount, o.payment utr, o.created, u.name, u.mobile FROM orders o JOIN users u ON u.id = o.user_id WHERE o.provider = 'upi' AND o.status = 'review' ORDER BY o.created LIMIT 200").map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
+      checking: db.all("SELECT o.id, o.mocks, o.amount, o.payment utr, o.created, u.name, COALESCE(p.email, u.mobile) mobile FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN profiles p ON p.user_id = u.id WHERE o.provider = 'upi' AND o.status = 'review' ORDER BY o.created LIMIT 200").map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
       reports: db.all('SELECT id, user_id, mock_id, question_id, reason, created FROM reports WHERE closed IS NULL ORDER BY created DESC LIMIT 100').map(({ user_id, ...x }) => {
         const m = paperFor(user_id, x.mock_id), q = m && allQuestions(m).find((y) => y.id === x.question_id);
         return { ...x, text: q?.text.en || q?.text.hi || null, answer: q ? q.options[q.answer]?.en ?? q.answer : null };

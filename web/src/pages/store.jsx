@@ -135,8 +135,8 @@ export function Exam({ id }) {
 function MockRow({ m }) {
   const app = useApp(), sit = useSit(), mine = app.owns(m), done = app.me.attempts.filter((a) => a.mock_id === m.id && a.submitted);
   const wait = app.me.checking?.some((o) => o.mocks.includes(m.id));
-  return <li><div><strong>{m.personal ? m.title : shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Last score {done[0].score} of {done[0].max}</span>}
-    <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. Different for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
+  return <li><div><strong>{shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Last score {done[0].score} of {done[0].max}</span>}
+    <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. A new paper for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
     <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}{!mine && <small>{perQuestion(m.price, m.questions)}</small>}</b>
     <div class="row">{mine ? <><button class="btn" onClick={() => sit(m)}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : wait ? <span class="pill">Payment being checked</span> : <><AddButton mocks={[m]} />{app.payments && <button class="btn ghost" onClick={() => app.buy([m])}>Buy now</button>}</>}</div></li>;
 }
