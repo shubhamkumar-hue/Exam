@@ -10,6 +10,8 @@ import { Shop } from './ui/shop.jsx';
 import { themeOf } from './themes.js';
 import { Home, Exams, Category, Exam } from './pages/store.jsx';
 import { Login, My, Mistakes, Help, Admin } from './pages/account.jsx';
+import { Comeback, Five, Proof, Today } from './pages/today.jsx';
+import { special } from '../../shared/coach.js';
 import { Cart } from './pages/cart.jsx';
 import { Leaders } from './pages/leaders.jsx';
 import { Test } from './pages/test.jsx';
@@ -44,7 +46,7 @@ function Site() {
 
   const value = useMemo(() => {
     const c = cat.data || { exams: [], mocks: [] };
-    const exam = (id) => c.exams.find((e) => e.id === id), mock = (id) => c.mocks.find((m) => m.id === id);
+    const exam = (id) => c.exams.find((e) => e.id === id), mock = (id) => c.mocks.find((m) => m.id === id) || special(id) || undefined;
     const setCart = async (ids) => {
       setMe((m) => ({ ...m, cart: ids }));
       if (!me.user) return store.set(CART, ids);
@@ -75,7 +77,7 @@ function Site() {
     {!bare && <Header route={route} />}
     <State s={{ ...cat, retry: load }}>{() =>
       !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
-      page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes /> :
+      page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={api.open || api.preview ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
       page === 'admin' && me.user?.admin ? <Admin /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
     </State>

@@ -3,6 +3,7 @@ import { api } from '#api';
 import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
 import { order, themeKey, themes, themeStyle } from '../themes.js';
 import { priceFor, BUNDLE_MIN, BUNDLE_OFF } from '../../../shared/engine.js';
+import { CutoffNote, GapBar } from './today.jsx';
 import { Dawn, Student } from '../ui/dawn.jsx';
 
 const useCategories = () => {
@@ -20,13 +21,15 @@ export function Home() {
   return <main class="home">
     <section class="hero"><Dawn><Student /></Dawn><div class="wrap"><div class="say">
       <h1 lang="hi-Latn">Subah 5 baje, <span>sabse aage.</span></h1>
-      <p>Mock tests that follow your exam's real topic weightage. {api.open ? 'Pick your exam, sign in and start a free set now.' : 'Pick your exam and start with a free set made only for you.'}</p>
+      <p>Know your gap to the cutoff. Spend 30 days closing it. {api.open ? 'Pick your exam, sign in and start a free set now.' : 'Start with a free set made only for you.'}</p>
       <Finder /></div></div></section>
 
     <section class="wrap band" id="exams"><h2>Choose your exam</h2>
       <div class="chips" role="group" aria-label="Type of exam"><button aria-pressed={!cat} onClick={() => setCat('')}>All exams</button>{cats.map((c) => <button key={c.key} aria-pressed={cat === c.key} onClick={() => setCat(cat === c.key ? '' : c.key)}>{c.name}</button>)}</div>
       <Cards key={cat} exams={cats.filter((c) => !cat || c.key === cat).flatMap((c) => c.exams)} />
     </section>
+
+    <Thirty />
 
     <Offers />
 
@@ -37,6 +40,18 @@ export function Home() {
         <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. {api.open ? 'You can sit a set again any time.' : 'Your set stays saved, so you can sit it again.'}</p></li></ol></div>
       <Mix exams={exams} /></div></section>
   </main>;
+}
+
+/** What 30 days look like, with a made-up student to show the gap. */
+function Thirty() {
+  const app = useApp(), eg = { aim: 118, now: { marks: 106, low: 95, high: 117, total: 200, questions: 120 } };
+  return <section class="how30"><div class="wrap band"><div><h2>30 days, one clear gap</h2><ol>
+    <li><b>Day 1</b><p>One test finds your likely marks, your gap to the cutoff, and the topics that can fill it.</p></li>
+    <li><b>5:00 am</b><p>A free 15-minute live test every morning, with an all-India rank.</p></li>
+    <li><b>Each day</b><p>Your mistakes come back after 1, 3 and 7 days until you get them right.</p></li>
+    <li><b>Day 30</b><p>A second test of the same level shows what changed.</p></li></ol>
+    <div class="row"><Link class="btn" to={[app.me.user ? 'today' : 'login', ...(app.me.user ? [] : ['today'])]}>Find my gap</Link><Link class="btn ghost" to={['five']}>See the 5 AM test</Link></div></div>
+    <div><p class="eg">Example student, SSC CGL</p><h3>12 marks short. These 3 topics can give 14.</h3><GapBar gap={eg} /></div></div></section>;
 }
 
 /** "39 paise a question": the price in a size that is easy to weigh. */
@@ -124,7 +139,8 @@ export function Exam({ id }) {
     </section>
     <section class="pattern"><h2>Paper pattern</h2><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Wrong</th></tr></thead><tbody>{e.sections.map((s) => <tr key={s.id}><td>{s.name}{locked && s.duration_min ? <small>{s.duration_min} min</small> : null}</td><td>{s.questions}</td><td>{n2(s.marks_per_q)}</td><td>{s.negative ? `−${n2(s.negative)}` : '0'}</td></tr>)}</tbody></table>
       <p>{locked ? 'Each section has its own time. When it ends, the next one opens.' : 'One clock for the whole paper. Move between sections freely.'} {e.languages.includes('hi') ? 'Read it in English or Hindi.' : 'The paper is in English.'}</p>
-      {e.skip_option && <p>To skip a question, choose "{e.skip_option.text.en}". A question left unmarked loses {n2(e.skip_option.blank_negative)}.</p>}</section></div>
+      {e.skip_option && <p>To skip a question, choose "{e.skip_option.text.en}". A question left unmarked loses {n2(e.skip_option.blank_negative)}.</p>}
+      <h2>Past cutoff</h2>{e.cutoff && <table class="data"><thead><tr>{Object.keys(e.cutoff.cutoffs).map((k) => <th key={k}>{k}</th>)}</tr></thead><tbody><tr>{Object.values(e.cutoff.cutoffs).map((v, i) => <td key={i}>{n2(v)}</td>)}</tr></tbody></table>}<CutoffNote e={e} /></section></div>
 
     {e.weightage?.length > 0 && <section class="soft"><div class="wrap band"><h2>Topic weightage</h2><p class="lead">Questions each topic brought in recent papers. Full mocks follow this mix. Free sets follow it too, except for reading passages and most current affairs.</p>
       <div class="weights">{e.sections.map((s) => { const w = e.weightage.filter((x) => x.section === s.id).sort((a, b) => b.min + b.max - a.min - a.max); return w.length ? <div key={s.id}><h3>{s.name}</h3><Bars list={w} most={Math.max(...w.map((x) => x.max))} /></div> : null; })}</div>

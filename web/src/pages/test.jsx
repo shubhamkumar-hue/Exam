@@ -7,8 +7,8 @@ import { Dawn } from '../ui/dawn.jsx';
 import { Dialog, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 
 const words = {
-  en: { question: 'Question', next: 'Save and next', mark: 'Mark for review and next', clear: 'Clear answer', back: 'Previous', submit: 'Submit paper', left: 'Time left', sectionLeft: 'Section time left', palette: 'Questions', type: 'Type your answer', answered: 'Answered', not: 'Not answered', unseen: 'Not visited', marked: 'For review', both: 'Answered, for review', right: 'Right', wrong: 'Wrong' },
-  hi: { question: 'प्रश्न', next: 'सेव करें और अगला', mark: 'रिव्यू के लिए रखें और अगला', clear: 'उत्तर हटाएँ', back: 'पिछला', submit: 'पेपर जमा करें', left: 'शेष समय', sectionLeft: 'सेक्शन का शेष समय', palette: 'प्रश्न सूची', type: 'अपना उत्तर लिखें', answered: 'उत्तर दिया', not: 'उत्तर नहीं दिया', unseen: 'नहीं देखा', marked: 'रिव्यू के लिए', both: 'उत्तर दिया, रिव्यू के लिए', right: 'सही', wrong: 'गलत' },
+  en: { question: 'Question', next: 'Save and next', mark: 'Mark for review and next', clear: 'Clear answer', back: 'Previous', submit: 'Submit paper', left: 'Time left', sectionLeft: 'Section time left', palette: 'Questions', type: 'Type your answer', answered: 'Answered', not: 'Not answered', unseen: 'Not visited', marked: 'For review', both: 'Answered, for review', right: 'Right', wrong: 'Wrong', sure: 'I am sure', guess: 'I am guessing', how: 'How sure are you? (optional)' },
+  hi: { question: 'प्रश्न', next: 'सेव करें और अगला', mark: 'रिव्यू के लिए रखें और अगला', clear: 'उत्तर हटाएँ', back: 'पिछला', submit: 'पेपर जमा करें', left: 'शेष समय', sectionLeft: 'सेक्शन का शेष समय', palette: 'प्रश्न सूची', type: 'अपना उत्तर लिखें', answered: 'उत्तर दिया', not: 'उत्तर नहीं दिया', unseen: 'नहीं देखा', marked: 'रिव्यू के लिए', both: 'उत्तर दिया, रिव्यू के लिए', right: 'सही', wrong: 'गलत', sure: 'पक्का है', guess: 'अंदाज़ा है', how: 'कितना पक्का है? (वैकल्पिक)' },
 };
 const full = {
   can: () => !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen),
@@ -37,7 +37,7 @@ function Cover({ c, start, back, err }) {
   const list = (v) => [...new Set(v.map((x) => num(x)))].join(' or ');
   return <main class="cover" style={themeStyle(exam?.category)}><header class="hero"><Dawn sun={1250} /><div class="wrap"><p>{exam?.name}</p><h1>{shortTitle(exam, c)}</h1></div></header>
     <div class="wrap band two"><div><h2>The paper</h2><div class="scroll"><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Off if wrong</th>{locked && <th>Minutes</th>}</tr></thead><tbody>{c.sections.map((s) => <tr key={s.id}><td>{s.name}{s.max_attempts ? ` (first ${s.max_attempts} answers count)` : ''}</td><td>{s.count}</td><td>{list(s.marks)}</td><td>{list(s.negative)}</td>{locked && <td>{s.duration_min ?? 'Shared'}</td>}</tr>)}</tbody></table></div>
-      <h2>Before you begin</h2><ul class="rules"><li>{c.duration_min} minutes. {locked ? 'Each section closes when its time ends, and the next one opens by itself.' : c.sections.length > 1 ? 'Move between sections as you like.' : 'Answer in any order.'}</li>{c.skip_option && <li>To skip a question, choose the last option, "{say(c.skip_option.text, 'en')}". It scores 0. A question with nothing chosen loses {num(c.skip_option.blank_negative)} marks.</li>}<li>The clock keeps running if you close this window. You can come back while time is left.</li><li>Answers save by themselves, and the paper submits itself when time ends.</li><li>Keep your phone on silent and some rough paper beside you.</li></ul></div>
+      <h2>Before you begin</h2><ul class="rules"><li>{c.duration_min} minutes. {locked ? 'Each section closes when its time ends, and the next one opens by itself.' : c.sections.length > 1 ? 'Move between sections as you like.' : 'Answer in any order.'}</li>{c.skip_option && <li>To skip a question, choose the last option, "{say(c.skip_option.text, 'en')}". It scores 0. A question with nothing chosen loses {num(c.skip_option.blank_negative)} marks.</li>}<li>The clock keeps running if you close this window. You can come back while time is left.</li><li>After you answer, you can tap "I am sure" or "I am guessing". It does not change your marks. Your result then shows what guessing cost or earned you.</li><li>Answers save by themselves, and the paper submits itself when time ends.</li><li>Keep your phone on silent and some rough paper beside you.</li></ul></div>
       <div class="ready"><h2>{c.resume ? 'Your paper is running' : 'Ready?'}</h2><p>The paper fills your screen. Press Esc to leave full screen. Your result shows how often you left.</p>
         {!c.resume && <label class="check"><input id="ready" type="checkbox" checked={ok} onChange={(e) => setOk(e.currentTarget.checked)} /><span>I have read this and my time is free.</span></label>}
         {err && <p class="error" role="alert">{err}</p>}
@@ -52,7 +52,7 @@ function Paper({ run, mockId }) {
   const st = useRef(null);
   if (!st.current) {
     const local = store.get(key), s = run.state;
-    const base = { answers: {}, times: {}, marked: [], visited: [], exits: [], ...(local && Object.keys(local.times || {}).length >= Object.keys(s.times || {}).length ? local : s) };
+    const base = { answers: {}, times: {}, sure: {}, marked: [], visited: [], exits: [], ...(local && Object.keys(local.times || {}).length >= Object.keys(s.times || {}).length ? local : s) };
     // A paper opened again was left: closed, reloaded or crashed.
     const seen = local?.seen, before = Object.keys(base.times).length || base.visited.length;
     if (before) { const at = seen || Date.now(); base.exits = [...base.exits, { kind: 'tab', at, away: Math.round((Date.now() - at) / 1000) }]; }
@@ -138,7 +138,8 @@ function Paper({ run, mockId }) {
     if (b < 0) { if (a > 0 && open(a - 1)) { a--; b = paper.sections[a].questions.length - 1; } else return; }
     setPos([a, b]); setPal(false); document.querySelector('.paper-q')?.scrollTo(0, 0);
   };
-  const setAnswer = (v) => { if (v === undefined || v === '') delete s.answers[q.id]; else s.answers[q.id] = v; change(); };
+  const setAnswer = (v) => { if (v === undefined || v === '') { delete s.answers[q.id]; delete s.sure[q.id]; } else s.answers[q.id] = v; change(); };
+  const setSure = (v) => { if (s.sure[q.id] === v) delete s.sure[q.id]; else s.sure[q.id] = v; change(); };
   const setMark = (on) => { s.marked = s.marked.filter((x) => x !== q.id); if (on) s.marked.push(q.id); change(); };
   const has = (id) => s.answers[id] !== undefined;
   const kind = (id) => (s.marked.includes(id) ? (has(id) ? 'both' : 'marked') : has(id) ? 'answered' : s.visited.includes(id) ? 'not' : 'unseen');
@@ -167,7 +168,8 @@ function Paper({ run, mockId }) {
         <div class="p-ask" key={q.id}><Text t={q.text} lang={lang} class="q-text" /><Figure svg={q.svg} />
           {q.type === 'numeric' ? <Keypad key={q.id} label={w.type} value={s.answers[q.id] ?? ''} set={setAnswer} /> :
             <div class="opts" role="radiogroup" aria-label={`${w.question} ${pos[1] + 1}`}>{q.options.map((o, i) => <button key={i} type="button" role="radio" aria-checked={s.answers[q.id] === i} onClick={() => setAnswer(i)}><b>{letter(i)}</b><span lang={o[lang] ? lang : 'en'}>{say(o, lang)}</span></button>)}
-              {paper.skip_option && <button type="button" role="radio" aria-checked={s.answers[q.id] === SKIP} onClick={() => setAnswer(SKIP)}><b>{letter(q.options.length)}</b><span>{say(paper.skip_option.text, lang)}</span></button>}</div>}</div>
+              {paper.skip_option && <button type="button" role="radio" aria-checked={s.answers[q.id] === SKIP} onClick={() => setAnswer(SKIP)}><b>{letter(q.options.length)}</b><span>{say(paper.skip_option.text, lang)}</span></button>}</div>}
+          {has(q.id) && s.answers[q.id] !== SKIP && <div class="p-sure" role="group" aria-label={w.how}><span>{w.how}</span><button type="button" aria-pressed={s.sure[q.id] === true} onClick={() => setSure(true)}>{w.sure}</button><button type="button" aria-pressed={s.sure[q.id] === false} onClick={() => setSure(false)}>{w.guess}</button></div>}</div>
       </section>
       <aside class={pal ? 'open' : ''} aria-label={w.palette}>
         <div class="legend">{['answered', 'not', 'unseen', 'marked', 'both'].map((k) => <span key={k}><i class={`cell ${k}`}>{t[k]}</i>{w[k]}</span>)}</div>

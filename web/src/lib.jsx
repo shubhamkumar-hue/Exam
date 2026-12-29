@@ -45,7 +45,7 @@ export const say = (t, lang) => (t == null ? '' : typeof t === 'string' ? t : t[
 export function useTick(ms = 1000) { const [, set] = useState(0); useEffect(() => { const i = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(i); }, [ms]); }
 export function useLoad(fn, deps) {
   const [s, set] = useState({ loading: true });
-  const run = () => { let live = true; set({ loading: true }); fn().then((data) => live && set({ data }), (error) => live && set({ error })); return () => { live = false; }; };
+  const run = () => { let live = true; set((o) => (o.data ? o : { loading: true })); fn().then((data) => live && set({ data, at: Date.now() }), (error) => live && set({ error })); return () => { live = false; }; };
   useEffect(run, deps);
   return { ...s, retry: run };
 }

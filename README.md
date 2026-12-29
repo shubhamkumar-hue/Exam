@@ -41,6 +41,16 @@ Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in 
 4. Under **Authorised JavaScript origins**, add `http://localhost`, `http://localhost:3000` and the real address of the site. No redirect address is needed.
 5. Copy the **Client ID** into `.env` as `GOOGLE_CLIENT_ID=...` and restart. The client secret is not used: do not store it here.
 
+## The daily plan
+
+The shared rules are in `shared/coach.js`, the server side in `server/coach.js`, the pages in `web/src/pages/today.jsx`.
+
+- **5 AM test:** one paper per exam per day, written on the first visit after 4 am. Students who start between 5:00 and 5:15 am (Indian time) get a rank. Answers and ranks open at 5:35, so nobody can pass them on.
+- **Gap to the cutoff:** the estimate uses the latest papers, up to about 150 questions, and is shown as a range. Topic practice never moves it.
+- **Cutoffs** live in `exams.json` as `cutoff: { year, official, normalised, what, cutoffs, source }`. Leave it out if there is no figure you can point to. Students can always type their own. Update them after each result.
+- **Mistakes** come back after 1, 3 and 7 days. Rules give new numbers. A written fact comes back as the same question with its options moved.
+- **30 days:** `/proof` shows the average change only after 30 students have finished both tests, whatever it is. Do not promise marks or selection anywhere on the site.
+
 ## Question bank and sharing
 
 Questions live in `CONTENT_DIR/own/*.mjs`, outside git. An exam with `"full_mocks": 2` in `exams.json` sells two mocks, and each student gets a paper of their own.

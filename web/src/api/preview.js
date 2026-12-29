@@ -1,5 +1,6 @@
 // Runs the whole site inside one browser, with no server and no money: the private preview, and the open site on GitHub Pages.
 import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, publicPaper, sectionWindows, withExamRules } from '../../../shared/engine.js';
+import { gapTo, guessReport } from '../../../shared/coach.js';
 import { feedback, streak, summary } from '../../../shared/progress.js';
 
 const open = import.meta.env.MODE === 'demo';
@@ -20,7 +21,7 @@ const finish = (a, m, now) => { const r = mark(m, a.state.answers, a.state.times
 /** This browser's marked papers, newest first. */
 async function rows() {
   const out = [];
-  for (const a of mem.attempts.filter((x) => x.submitted)) { const m = await find(a.mock_id).catch(() => null); if (m) out.push({ id: a.id, ...summary(m, mark(m, a.state.answers, a.state.times), a) }); }
+  for (const a of mem.attempts.filter((x) => x.submitted)) { const m = await find(a.mock_id).catch(() => null); if (m) out.push({ id: a.id, mock_id: a.mock_id, ...summary(m, mark(m, a.state.answers, a.state.times), a) }); }
   return out.sort((a, b) => b.submitted - a.submitted);
 }
 
@@ -42,13 +43,15 @@ export const api = {
   },
   async me() {
     for (const a of mem.attempts) if (!a.submitted && a.ends < Date.now()) { try { finish(a, await find(a.mock_id), a.ends); } catch {} }
-    return { user: open && api.site ? null : mem.user, owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
+    return { user: open && api.site ? null : mem.user, owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, target: mem.target || null, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
   },
   async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', ...(!open && { mobile: String(mobile) }) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
   /** With no server, Google's token only gives the name to show. Nothing private depends on it. */
   async google(token) { const body = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); mem.user = { name: body.name || 'Student' }; keep(); },
   async progress() { const list = await rows(); return { rows: list, streak: streak(list) }; },
+  async target({ exam, category, marks }) { mem.target = { exam_id: exam, category: category || null, marks: marks ?? null }; keep(); return { target: mem.target }; },
+  async today() { const list = await rows(), c = await load(), e = mem.target && c.exams.find((x) => x.id === mem.target.exam_id); return { target: e ? mem.target : null, now: Date.now(), streak: streak(list), ...(e && { gap: gapTo(e, list, mem.target) }) }; },
   async logout() { mem.user = null; keep(); },
   async buy(mocks) {
     mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
@@ -73,7 +76,7 @@ export const api = {
   async save(id, state) { const a = attempt(id); if (a.submitted) return { closed: true }; a.state = cleanState(await find(a.mock_id), state); keep(); return { ok: true, now: Date.now() }; },
   async submit(id, state) { const a = attempt(id), m = await find(a.mock_id); if (!a.submitted) { a.state = cleanState(m, state); finish(a, m, Date.now()); } return { id }; },
   async result(id) { const a = attempt(id); const m = await find(a.mock_id), before = (await rows()).filter((x) => x.exam_id === m.exam_id && x.submitted < a.submitted);
-    return buildResult(m, a, { standing: null, feedback: feedback({ marks: mark(m, a.state.answers, a.state.times), minutes: m.duration_min, skip: m.skip_option?.text.en, before }) }); },
+    return buildResult(m, a, { standing: null, guess: guessReport(m, mark(m, a.state.answers, a.state.times), a.state.sure), feedback: feedback({ marks: mark(m, a.state.answers, a.state.times), minutes: m.duration_min, skip: m.skip_option?.text.en, before }) }); },
   async mistakes() {
     const seen = new Set(), items = [];
     for (const a of mem.attempts.filter((x) => x.submitted).sort((x, y) => y.submitted - x.submitted)) {

@@ -1,16 +1,16 @@
 // The leaderboard's points and each student's private feedback. Everything here comes from the student's own answers and times.
 const DAY = 86400000;
 export const BOARD = { days: 30, latest: 10, fullPractice: 20, minPapers: 3, marksShare: 70 };
-const istDay = (t) => Math.floor((t + 5.5 * 3600000) / DAY);
+export const istDay = (t) => Math.floor((t + 5.5 * 3600000) / DAY);
 const r1 = (n) => Math.round(n * 10) / 10;
 
 /** One line about a marked paper, kept for the board and for progress over time. */
 export function summary(mock, marks, attempt) {
   const total = marks.questions.length, done = marks.right + marks.wrong;
   // Only a real first sitting counts: at least 40% answered, and not faster than anyone could read.
-  const counts = !!attempt.first && done >= total * 0.4 && attempt.submitted - attempt.started >= done * 4000;
+  const counts = !!attempt.first && !/^drill-/.test(mock.id) && done >= total * 0.4 && attempt.submitted - attempt.started >= done * 4000;
   return { exam_id: mock.exam_id, submitted: attempt.submitted, pct: marks.max ? r1(Math.max(0, marks.score / marks.max) * 100) : 0, right: marks.right, wrong: marks.wrong, total, counts,
-    topics: marks.topics.map((t) => ({ topic: t.topic, total: t.total, right: t.right, wrong: t.wrong, time: t.time })) };
+    topics: marks.topics.map((t) => ({ topic: t.topic, section: t.section, area: t.area, total: t.total, right: t.right, wrong: t.wrong, time: t.time })) };
 }
 
 /** Points out of 100: 70 for marks in the latest papers, 30 for the number of days practised. Null until there are enough papers. */

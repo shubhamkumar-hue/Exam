@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api } from '#api';
 import { SKIP } from '../../../shared/engine.js';
-import { count, Link, letter, num, paperName, say, spell, useApp, useLoad } from '../lib.jsx';
+import { clock, count, Link, letter, num, paperName, say, spell, useApp, useLoad, useTick } from '../lib.jsx';
 import { themeStyle } from '../themes.js';
 import { Busy, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 
@@ -31,22 +31,38 @@ function Report({ mock, q }) {
 export function Result({ id }) {
   const app = useApp();
   const s = useLoad(() => api.result(id), [id]);
-  return <State s={s}>{(d) => <Sheet d={d} app={app} />}</State>;
+  return <State s={s}>{(d) => (d.waiting ? <Waiting d={d} retry={s.retry} at={s.at} /> : <Sheet d={d} app={app} />)}</State>;
 }
 
-const label = { right: 'Right', wrong: 'Wrong', skipped: 'Not answered', blank: 'Left unmarked', notCounted: 'Not counted' };
+function Waiting({ d, retry, at }) {
+  useTick(1000);
+  const left = (d.waiting - d.now - (Date.now() - at)) / 1000;
+  useEffect(() => { if (left <= 0) retry(); }, [left <= 0]);
+  return <main class="wrap pad narrow"><h1>Your 5 AM paper is in</h1><p>{d.live ? 'Ranks and answers open at 5:35 am, when everyone has finished.' : 'Answers open at 5:35 am. You started after 5:15, so this one has no rank.'}</p><p class="big-time" role="timer">{clock(left)}</p><Link class="btn" to={['today']}>See today's plan</Link></main>;
+}
+
+/** What the guesses brought, and the answers that felt sure but were wrong. */
+function Guesses({ g }) {
+  if (!g || !(g.guessed + g.sure)) return <><h3>Your guesses</h3><p class="muted">Next time, tap "I am sure" or "I am guessing" after each answer. You will see here what guessing costs you.</p></>;
+  const rate = g.guessed ? Math.round((g.right / g.guessed) * 100) : 0;
+  return <><h3>Your guesses</h3>
+    {g.guessed > 0 && <p class="guess"><b class={g.net < 0 ? 'no' : 'ok'}>{g.net > 0 ? '+' : g.net < 0 ? '−' : ''}{num(Math.abs(g.net))}</b><span>{count(g.guessed, 'guess').replace('guesss', 'guesses')}: {g.right} right, {g.wrong} wrong. {g.net < 0 ? `Leaving them blank would have given you ${num(-g.net)} more marks.` : g.net > 0 ? 'Your guesses earned marks this time.' : 'They neither cost nor earned marks.'}{g.breakEven > 0 && g.guessed >= 5 ? ` You need more than ${g.breakEven}% right for guessing to pay. You got ${rate}%.` : ''}{g.breakEven > 0 && g.guessed < 5 ? ' That is too few to judge a habit.' : ''}</span></p>}
+    {g.sure > 0 && <p>{g.sureWrong ? `${count(g.sureWrong, 'answer')} you were sure of ${g.sureWrong === 1 ? 'was' : 'were'} wrong. Look at ${g.sureWrong === 1 ? 'it' : 'these'} first: you may have learnt something wrongly.` : 'Every answer you were sure of was right.'}</p>}</>;
+}
+
+const label = { right: 'Right', wrong: 'Wrong', sure: 'Sure but wrong', skipped: 'Not answered', blank: 'Left unmarked', notCounted: 'Not counted' };
 
 function Sheet({ d, app }) {
   const { mock, marks, attempt, standing, solutions, feedback: fb } = d;
   const exam = app.exam(mock.exam_id);
   const [show, setShow] = useState(marks.wrong ? 'wrong' : 'all'), [sec, setSec] = useState(''), [lang, setLang] = useState('en'), [n, setN] = useState(10);
   const qs = useMemo(() => { const m = new Map(marks.questions.map((q) => [q.id, q])); let i = 0; return mock.sections.flatMap((x) => x.questions.map((q) => ({ ...q, no: ++i, sec: x, r: m.get(q.id), group: x.groups.find((g) => g.id === q.group_id) }))); }, [d]);
-  const list = qs.filter((q) => (show === 'all' || q.r.status === show) && (!sec || q.sec.id === sec));
+  const list = qs.filter((q) => (show === 'all' || (show === 'sure' ? d.guess.wrongIds.includes(q.id) : q.r.status === show)) && (!sec || q.sec.id === sec));
   const pick = (k) => { setShow(k); setN(10); };
   return <main style={themeStyle(exam?.category)}>
     <section class="score"><div class="wrap">
       <div class="score-main"><p>{paperName(exam, mock)}</p><h1>{num(marks.score)}<small> of {num(marks.max)}</small></h1>
-        <p>{standing?.percentile != null ? `Ahead of ${standing.percentile}% of ${num(standing.count)} students, rank ${num(standing.rank)}.` : standing ? `Your rank appears once ${standing.needed} students have taken this paper. ${num(standing.count)} so far.` : attempt.first ? 'Your first attempt at this paper.' : 'A repeat attempt, for practice.'}</p></div>
+        <p>{d.board ? (d.board.mine ? `Rank ${num(d.board.mine.rank)} of ${num(d.board.count)} in the live test.` : 'Taken as practice, so it has no rank.') : standing?.percentile != null ? `Ahead of ${standing.percentile}% of ${num(standing.count)} students, rank ${num(standing.rank)}.` : standing ? `Your rank appears once ${standing.needed} students have taken this paper. ${num(standing.count)} so far.` : attempt.first ? 'Your first attempt at this paper.' : 'A repeat attempt, for practice.'}</p></div>
       <dl><div><dt>Right</dt><dd>{marks.right}</dd></div><div><dt>Wrong</dt><dd>{marks.wrong}</dd></div><div><dt>{mock.skip_option ? 'Chose to skip' : 'Not answered'}</dt><dd>{marks.skipped}</dd></div>{mock.skip_option && <div><dt>Left unmarked</dt><dd>{marks.blank}</dd></div>}<div><dt>Accuracy</dt><dd>{marks.accuracy === null ? 'None' : `${marks.accuracy}%`}</dd></div><div><dt>Lost to negatives</dt><dd>{num(marks.lost)}</dd></div><div><dt>Time used</dt><dd>{spell(marks.time)}</dd></div></dl>
     </div></section>
 
@@ -56,6 +72,7 @@ function Sheet({ d, app }) {
         <p class="fb-head">{fb.head}</p>
         {fb.strong.length > 0 && <><h3>What you are good at</h3><ul class="fb-good">{fb.strong.map((t) => <li key={t.topic}><strong>{t.topic}</strong>, {t.text}</li>)}</ul></>}
         {fb.fix.length > 0 && <><h3>What to fix first</h3><ol class="fix">{fb.fix.map((t) => <li key={t.topic}><strong>{t.topic}</strong><span>{t.text}</span></li>)}</ol></>}
+        {marks.right + marks.wrong > 0 && <Guesses g={d.guess} />}
         {fb.habits.length > 0 && <><h3>How you took the paper</h3><ul class="fb-list">{fb.habits.map((t) => <li key={t}>{t}</li>)}</ul></>}
         {fb.plan.length > 0 && <><h3>Your next steps</h3><ol class="fb-list num">{fb.plan.map((t) => <li key={t}>{t}</li>)}</ol></>}
         <p>{attempt.exits.length ? `You left the exam screen ${count(attempt.exits.length, 'time')}, for ${spell(attempt.exits.reduce((a, e) => a + e.away, 0))} in all.` : 'You never left the exam screen.'}</p>
@@ -63,7 +80,7 @@ function Sheet({ d, app }) {
     </section>
 
     <section class="soft"><div class="wrap band read"><h2>Answers and explanations</h2>
-      <div class="toolbar"><div class="chips">{[['all', qs.length], ['wrong', marks.wrong], ['skipped', marks.skipped], ...(mock.skip_option ? [['blank', marks.blank]] : []), ['right', marks.right]].map(([k, c]) => <button key={k} aria-pressed={show === k} onClick={() => pick(k)}>{k === 'all' ? 'All' : label[k]} ({c})</button>)}</div>
+      <div class="toolbar"><div class="chips">{[['all', qs.length], ['wrong', marks.wrong], ...(d.guess?.sureWrong ? [['sure', d.guess.sureWrong]] : []), ['skipped', marks.skipped], ...(mock.skip_option ? [['blank', marks.blank]] : []), ['right', marks.right]].map(([k, c]) => <button key={k} aria-pressed={show === k} onClick={() => pick(k)}>{k === 'all' ? 'All' : label[k]} ({c})</button>)}</div>
         {mock.sections.length > 1 && <select id="res-sec" aria-label="Section" value={sec} onChange={(e) => { setSec(e.currentTarget.value); setN(10); }}><option value="">All sections</option>{mock.sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
         <LangSwitch langs={mock.languages} lang={lang} set={setLang} /></div>
       {!list.length && <p>No questions here.</p>}
@@ -71,7 +88,7 @@ function Sheet({ d, app }) {
         {q.group && list[i - 1]?.group?.id !== q.group.id && <Group g={q.group} lang={lang} />}
         <Solution q={q} s={solutions[q.id]} given={q.r.answer} lang={lang} skip={mock.skip_option} />{!api.open && <Report mock={mock.id} q={q.id} />}</article>)}
       {list.length > n && <button class="btn" onClick={() => setN(n + 20)}>Show more ({list.length - n} left)</button>}
-      <div class="row end"><button class="btn" onClick={() => app.sit(mock.id)}>Sit this paper again</button><Link class="btn ghost" to={['mistakes']}>Practise my mistakes</Link></div>
+      <div class="row end"><Link class="btn" to={['today']}>See my gap to the cutoff</Link><button class="btn ghost" onClick={() => app.sit(mock.id)}>Sit this paper again</button></div>
     </div></section>
   </main>;
 }

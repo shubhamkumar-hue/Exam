@@ -29,6 +29,14 @@ export const api = {
   profile: (b) => put('/api/profile', b),
   leaders: (exams) => get(`/api/leaders?exams=${exams.map(encodeURIComponent).join()}`),
   progress: () => get('/api/progress'),
+  today: () => get('/api/today'),
+  target: (b) => put('/api/target', b),
+  daily: (exam) => get(`/api/daily/${encodeURIComponent(exam)}`),
+  journey: (exam) => post('/api/journey', { exam }),
+  drill: (exam, topic) => post('/api/drill', { exam, topic }),
+  reviews: () => get('/api/reviews'),
+  review: (id, answer) => post(`/api/reviews/${id}`, { answer }),
+  proof: () => get('/api/proof'),
   logout: () => post('/api/logout'),
   /** Resolves to true once the mocks are the student's, or false if the student closed the payment window. */
   async buy(mocks, { user, title, color, brand }) {

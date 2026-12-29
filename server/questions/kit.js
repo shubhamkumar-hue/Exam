@@ -30,6 +30,6 @@ export function make(p, r, n, examName) {
   let out = null;
   for (let t = 0; !out && t < 25; t++) out = p.make(r, n);
   if (!out) return null;
-  const tag = (q) => ({ ...q, difficulty: q.difficulty || p.level || 'medium', past_year: { exam: examName, year: p.year, note: `${NOTE} ${p.note}` } });
+  const tag = (q) => ({ ...q, difficulty: q.difficulty || p.level || 'medium', pat: p.id, area: p.area, past_year: { exam: examName, year: p.year, note: `${NOTE} ${p.note}` } });
   return out.questions ? { group: out.group, questions: out.questions.map(tag) } : { group: null, questions: [tag(out)] };
 }

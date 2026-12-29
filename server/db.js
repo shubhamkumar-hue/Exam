@@ -44,6 +44,18 @@ export function openDb(file) {
     CREATE INDEX IF NOT EXISTS results_user ON results(user_id, submitted);
     -- How many students have had each question of the bank. The builder picks the least used first.
     CREATE TABLE IF NOT EXISTS bank_uses (item TEXT PRIMARY KEY, n INTEGER NOT NULL);
+    -- What a student is working towards: an exam, a category, and their own cutoff if they know a better one.
+    CREATE TABLE IF NOT EXISTS targets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, exam_id TEXT NOT NULL, category TEXT, marks REAL);
+    -- The 5 AM test: one paper for everyone who sits the same exam that day.
+    CREATE TABLE IF NOT EXISTS daily (id TEXT PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL);
+    -- A wrong answer comes back after 1, 3 and 7 days. "current" is the question waiting now, "seen" the ones already shown.
+    CREATE TABLE IF NOT EXISTS reviews (
+      id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, exam_id TEXT NOT NULL, mock_id TEXT NOT NULL, question_id TEXT NOT NULL, topic TEXT,
+      stage INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, won INTEGER, current TEXT, seen TEXT NOT NULL DEFAULT '[]', UNIQUE (user_id, mock_id, question_id));
+    CREATE INDEX IF NOT EXISTS reviews_due ON reviews(user_id, won, due);
+    -- The 30-day plan: a test on day 1 and one on day 30.
+    CREATE TABLE IF NOT EXISTS journeys (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, exam_id TEXT NOT NULL, created INTEGER NOT NULL, started INTEGER, base_pct REAL, finished INTEGER, final_pct REAL, PRIMARY KEY (user_id, exam_id));
     CREATE UNIQUE INDEX IF NOT EXISTS orders_utr ON orders(payment) WHERE provider = 'upi' AND payment IS NOT NULL AND status <> 'rejected';
     CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, question_id TEXT NOT NULL,

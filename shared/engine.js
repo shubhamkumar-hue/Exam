@@ -93,7 +93,7 @@ export function mark(mock, answers = {}, times = {}) {
       r[status]++; r.score += got; r.time += time;
       questions.push({ id: q.id, section: s.id, status, got, time, answer: answered(a) ? a : null });
       const key = `${s.id}|${q.topic || 'Other'}`;
-      const t = topics.get(key) || { section: s.id, topic: q.topic || 'Other', total: 0, right: 0, wrong: 0, skipped: 0, blank: 0, notCounted: 0, score: 0, max: 0, time: 0 };
+      const t = topics.get(key) || { section: s.id, topic: q.topic || 'Other', area: q.area ?? null, total: 0, right: 0, wrong: 0, skipped: 0, blank: 0, notCounted: 0, score: 0, max: 0, time: 0 };
       t.total++; t[status]++; t.score += got; t.max += q.marks; t.time += time;
       topics.set(key, t);
     }
@@ -125,7 +125,9 @@ export function cleanState(mock, state = {}) {
   const list = (v) => (Array.isArray(v) ? [...new Set(v)].filter((id) => ids.has(id)) : []);
   const exits = (Array.isArray(state.exits) ? state.exits : []).slice(0, 200)
     .map((e) => ({ kind: e?.kind === 'tab' ? 'tab' : 'fullscreen', at: Number(e?.at) || 0, away: Math.max(0, Math.round(Number(e?.away) || 0)) }));
-  return { answers, times, marked: list(state.marked), visited: list(state.visited), exits };
+  // What the student said about an answer: true for sure, false for a guess. Kept only while the answer stands.
+  const sure = Object.fromEntries(Object.entries(state.sure || {}).filter(([k, v]) => k in answers && answers[k] !== SKIP && typeof v === 'boolean'));
+  return { answers, times, sure, marked: list(state.marked), visited: list(state.visited), exits };
 }
 
 /** Everything shown on the result page, solutions included. */

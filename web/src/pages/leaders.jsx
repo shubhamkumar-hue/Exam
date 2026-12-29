@@ -32,7 +32,7 @@ export function Leaders() {
 export function Progress() {
   const app = useApp(), s = useLoad(api.progress, [app.me.attempts.length]), [exam, setExam] = useState('');
   if (!s.data?.rows.length) return null;
-  const { rows, streak } = s.data, ids = [...new Set(rows.map((x) => x.exam_id))].filter(app.exam), id = ids.includes(exam) ? exam : ids[0], mine = rows.filter((x) => x.exam_id === id);
+  const { streak } = s.data, rows = s.data.rows.filter((x) => !/^drill-/.test(x.mock_id || '')), ids = [...new Set(rows.map((x) => x.exam_id))].filter(app.exam), id = ids.includes(exam) ? exam : ids[0], mine = rows.filter((x) => x.exam_id === id);
   const line = mine.slice(0, 12).reverse(), topics = topicTable(mine).filter((t) => t.total >= 3), p = points(mine);
   return <section class="progress"><h2>Your progress</h2><p class="muted">Only you can see this. {streak > 1 ? `You have practised ${streak} days in a row.` : 'Practise tomorrow too, to start a streak.'}</p>
     {ids.length > 1 && <div class="chips">{ids.map((x) => <button key={x} aria-pressed={x === id} onClick={() => setExam(x)}>{app.exam(x).name}</button>)}</div>}

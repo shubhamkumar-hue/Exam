@@ -15,7 +15,7 @@ const mocks = store.exams().flatMap((e) => {
   const patterns = store.patterns(e.id), sets = [];
   for (let no = 1; no <= FREE_SETS; no++) {
     const m = buildSet(e, `demo-${e.id}-${no}`, { patterns, bank: bank.filter((b) => examsOf(b).includes(e.id)), id: freeId(e.id, no), title: `Free set ${no}`, avoid: [...taken, ...sets.flatMap(asked)] });
-    for (const s of m.sections) for (const q of s.questions) delete q.bank;
+    for (const s of m.sections) for (const q of s.questions) { delete q.bank; delete q.pat; }
     sets.push({ ...m, personal: false, mix: mixOf(m) });
   }
   return sets;

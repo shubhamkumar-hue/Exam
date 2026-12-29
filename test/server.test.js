@@ -222,3 +222,99 @@ test('leaderboard: marks and practice days count, repeats and empty papers do no
   assert.deepEqual((await a('GET', '/api/leaders')).body.top.map((r) => r.name), ['Asha']);
   assert.equal((await a('GET', '/api/progress')).body.rows.length, 5);
 });
+
+/** A small exam whose questions are all rules, so that new numbers never run out. */
+function ruleContent() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'coach-')); fs.mkdirSync(path.join(d, 'mocks')); fs.mkdirSync(path.join(d, 'own'));
+  const exam = { id: 'sbi-clerk-pre', category: 'banking', name: 'SBI', price_inr: 19, languages: ['en'], duration_min: 60, total_marks: 100, options_per_question: 4, section_mode: 'locked', cutoff: { cutoffs: { UR: 60, SC: 45 } },
+    sections: [{ id: 'num', name: 'Maths', questions: 100, marks_per_q: 1, negative: 0.25, duration_min: 60 }], weightage: [{ section: 'num', topic: 'Percentage', min: 60, max: 60 }, { section: 'num', topic: 'Profit and loss', min: 40, max: 40 }] };
+  fs.writeFileSync(path.join(d, 'exams.json'), JSON.stringify({ exams: [exam] }));
+  fs.writeFileSync(path.join(d, 'own/e.mjs'), "export default (k) => ['percentage', 'profit'].flatMap((kind) => Array.from({ length: 80 }, (_, i) => ({ id: `${kind}${i}`, kind, level: ['easy', 'medium', 'hard'][i % 3], for: ['sbi-clerk-pre'], make: (r, n) => { const a = r.int(100, 9999), b = r.int(100, 9999); return k.mcq(r, n, { topic: kind, en: `Rule ${i}: ${a} + ${b}?`, right: String(a + b), wrong: [1, 2, 3, 4].map((x) => String(a + b + x)), why: 'Add.' }); } })))");
+  return d;
+}
+const ist = (day, time) => Date.parse(`${day}T${time}:00+05:30`);
+/** Answers a paper: `right` of every ten are right and the rest wrong. */
+const fill = (body, share, sure) => { const out = { answers: {}, times: {}, sure: {} }; body.sections.flatMap((s) => s.questions).forEach((q, i) => { const [, a, b] = /: (\d+) \+ (\d+)\?/.exec(q.text.en), good = q.options.findIndex((o) => o.en === String(Number(a) + Number(b))); out.answers[q.id] = i % 10 < share ? good : (good + 1) % 4; out.times[q.id] = 20; if (sure) out.sure[q.id] = i % 10 < share; }); return out; };
+
+test('5 am test: opens at five, same paper for all, answers and ranks only after everyone is done', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: ist('2026-06-10', '04:59') });
+  const s = await site(null, ruleContent()); t.after(s.close);
+  const [a, b, late] = [s.client(), s.client(), s.client()]; await join(a, '9876500001'); await join(b, '9876500002'); await join(late, '9876500003');
+  const lobby = (await a('GET', '/api/daily/sbi-clerk-pre')).body, id = 'daily-20260610-sbi-clerk-pre';
+  assert.equal(lobby.id, id); assert.equal(lobby.state, 'before'); assert.equal(lobby.questions, 25);
+  assert.equal((await a('POST', '/api/attempts', { mock: id })).status, 403);
+  assert.equal((await a('GET', `/api/papers/${id}/cover`)).status, 403);
+  t.mock.timers.setTime(ist('2026-06-10', '05:02'));
+  const one = (await a('POST', '/api/attempts', { mock: id })).body, two = (await b('POST', '/api/attempts', { mock: id })).body;
+  assert.deepEqual(one.paper, two.paper); assert.equal(one.ends - one.started, 15 * 60000); assert.ok(!/"(bank|pat|area|answer)"/.test(JSON.stringify(one.paper)));
+  t.mock.timers.setTime(ist('2026-06-10', '05:10'));
+  await a('POST', `/api/attempts/${one.id}/submit`, fill(one.paper, 9)); await b('POST', `/api/attempts/${two.id}/submit`, fill(two.paper, 5));
+  const early = (await a('GET', `/api/attempts/${one.id}/result`)).body;
+  assert.equal(early.waiting, ist('2026-06-10', '05:35')); assert.ok(!early.solutions);
+  assert.equal((await a('GET', '/api/mistakes')).body.items.length, 0);
+  t.mock.timers.setTime(ist('2026-06-10', '05:20'));
+  const three = (await late('POST', '/api/attempts', { mock: id })).body;
+  await late('POST', `/api/attempts/${three.id}/submit`, fill(three.paper, 10));
+  t.mock.timers.setTime(ist('2026-06-10', '05:36'));
+  const done = (await a('GET', `/api/attempts/${one.id}/result`)).body;
+  assert.equal(done.board.count, 2); assert.equal(done.board.mine.rank, 1); assert.equal((await b('GET', `/api/attempts/${two.id}/result`)).body.board.mine.rank, 2);
+  assert.equal((await late('GET', `/api/attempts/${three.id}/result`)).body.board.mine, null);
+  assert.equal((await a('GET', '/api/daily/sbi-clerk-pre')).body.mornings, 1);
+  // Yesterday's paper is closed for good, and tomorrow's cannot be asked for.
+  t.mock.timers.setTime(ist('2026-06-11', '09:00'));
+  const c = s.client(); await join(c, '9876500004');
+  assert.equal((await c('POST', '/api/attempts', { mock: 'daily-20260609-sbi-clerk-pre' })).status, 404);
+  assert.equal((await c('POST', '/api/attempts', { mock: 'daily-20260612-sbi-clerk-pre' })).status, 403);
+  assert.equal((await c('GET', '/api/daily/sbi-clerk-pre')).body.last.count, 2);
+});
+
+test('mistakes come back after 1, 3 and 7 days with new numbers, and a wrong answer starts again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: ist('2026-06-10', '10:00') });
+  const s = await site(null, ruleContent()); t.after(s.close); const c = s.client(); await join(c);
+  const a = (await c('POST', '/api/attempts', { mock: 'free-1-sbi-clerk-pre' })).body, state = fill(a.paper, 10), first = a.paper.sections[0].questions[0];
+  state.answers[first.id] = (state.answers[first.id] + 1) % 4; await c('POST', `/api/attempts/${a.id}/submit`, state);
+  const solve = (q) => { const [, x, y] = /: (\d+) \+ (\d+)\?/.exec(q.text.en); return q.options.findIndex((o) => o.en === String(Number(x) + Number(y))); };
+  const at = async (day) => { t.mock.timers.setTime(ist(day, '08:00')); return (await c('GET', '/api/reviews')).body; };
+  assert.equal((await c('GET', '/api/reviews')).body.items.length, 0);
+  let r = await at('2026-06-11'); const texts = [first.text.en];
+  assert.equal(r.items.length, 1); assert.ok(r.items[0].fresh); assert.ok(!('answer' in r.items[0].question)); assert.ok(!texts.includes(r.items[0].question.text.en)); texts.push(r.items[0].question.text.en);
+  assert.equal((await c('GET', '/api/reviews')).body.items[0].question.text.en, texts[1]);
+  assert.equal((await c('POST', `/api/reviews/${r.items[0].id}`, { answer: solve(r.items[0].question) })).body.days, 3);
+  assert.equal((await c('POST', `/api/reviews/${r.items[0].id}`, { answer: 0 })).status, 409);
+  assert.equal((await at('2026-06-13')).items.length, 0);
+  r = await at('2026-06-14'); assert.ok(!texts.includes(r.items[0].question.text.en));
+  assert.equal((await c('POST', `/api/reviews/${r.items[0].id}`, { answer: (solve(r.items[0].question) + 1) % 4 })).body.days, 1);
+  for (const [day, days] of [['2026-06-15', 3], ['2026-06-18', 7]]) { r = await at(day); assert.equal((await c('POST', `/api/reviews/${r.items[0].id}`, { answer: solve(r.items[0].question) })).body.days, days); }
+  r = await at('2026-06-25'); const last = (await c('POST', `/api/reviews/${r.items[0].id}`, { answer: solve(r.items[0].question) })).body;
+  assert.equal(last.closed, true); assert.equal((await at('2026-07-30')).items.length, 0);
+  const other = s.client(); await join(other, '9876500009'); assert.equal((await other('POST', `/api/reviews/${r.items[0].id}`, { answer: 0 })).status, 409);
+});
+
+test('the gap, topic practice, guesses, and the 30-day plan', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: ist('2026-06-10', '10:00') });
+  const s = await site(null, ruleContent()); t.after(s.close); const c = s.client(); await join(c);
+  assert.equal((await c('GET', '/api/today')).body.target, null);
+  assert.equal((await c('PUT', '/api/target', { exam: 'sbi-clerk-pre', marks: 500 })).status, 400);
+  await c('PUT', '/api/target', { exam: 'sbi-clerk-pre', category: 'UR' });
+  assert.equal((await c('GET', '/api/today')).body.gap.aim, 60);
+  assert.equal((await c('POST', '/api/attempts', { mock: 'check-1-sbi-clerk-pre' })).status, 404);
+  const day1 = (await c('POST', '/api/journey', { exam: 'sbi-clerk-pre' })).body.mock, a = (await c('POST', '/api/attempts', { mock: day1 })).body;
+  assert.equal(a.paper.sections[0].questions.length, 50); assert.equal(a.ends - a.started, 30 * 60000);
+  t.mock.timers.setTime(ist('2026-06-10', '10:25'));
+  await c('POST', `/api/attempts/${a.id}/submit`, fill(a.paper, 5, true));
+  const g = (await c('GET', `/api/attempts/${a.id}/result`)).body.guess;
+  assert.deepEqual([g.guessed, g.right, g.wrong, g.net, g.breakEven, g.sure, g.sureWrong], [25, 0, 25, -6.25, 20, 25, 0]);
+  let now = (await c('GET', '/api/today')).body;
+  assert.equal(now.gap.now.marks, 38); assert.equal(now.gap.short, 22); assert.ok(now.gap.gain >= 22); assert.equal(now.gap.topics[0].topic, 'Percentage'); assert.equal(now.journey.day, 1);
+  const drill = (await c('POST', '/api/drill', { exam: 'sbi-clerk-pre', topic: 'Percentage' })).body.mock, d = (await c('POST', '/api/attempts', { mock: drill })).body;
+  assert.equal(d.paper.sections[0].questions.length, 10); assert.equal((await c('POST', '/api/drill', { exam: 'sbi-clerk-pre', topic: 'Profit and loss' })).status, 429);
+  t.mock.timers.setTime(ist('2026-06-10', '10:35')); await c('POST', `/api/attempts/${d.id}/submit`, fill(d.paper, 10));
+  assert.equal((await c('GET', '/api/today')).body.gap.now.marks, 38, 'topic practice does not move the estimate');
+  assert.equal((await c('POST', '/api/attempts', { mock: 'check-30-sbi-clerk-pre' })).status, 403);
+  t.mock.timers.setTime(ist('2026-07-09', '10:00')); await c('POST', '/api/login', { mobile: '9876543210', password: 'long-enough' });
+  const z = (await c('POST', '/api/attempts', { mock: 'check-30-sbi-clerk-pre' })).body; t.mock.timers.setTime(ist('2026-07-09', '10:25'));
+  assert.ok(!z.paper.sections[0].questions.some((q) => a.paper.sections[0].questions.some((y) => y.text.en === q.text.en)));
+  await c('POST', `/api/attempts/${z.id}/submit`, fill(z.paper, 8));
+  now = (await c('GET', '/api/today')).body; assert.ok(now.journey.final > now.journey.base); 
+  const proof = (await c('GET', '/api/proof')).body; assert.equal(proof.average, undefined); assert.equal(proof.finished, 1);
+});

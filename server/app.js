@@ -2,12 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { attemptLength, buildResult, cleanState, mark, priceFor, publicPaper, sectionWindows, allQuestions } from '../shared/engine.js';
+import { attemptLength, buildResult, cleanState, mark, priceFor, publicPaper, sectionWindows, allQuestions, withExamRules } from '../shared/engine.js';
 import QRCode from 'qrcode';
 import { catalogue } from './content.js';
-import { tally, asked, buildFull, buildSet, FREE_SETS } from './questions/index.js';
+import { buildFull, buildSet, FREE_SETS } from './questions/index.js';
 import { checkPassword, cleanMobile, hashPassword, limiter, sessions } from './auth.js';
+import { coach } from './coach.js';
 import { googleUser } from './google.js';
+import { dailyTimes, guessReport, special } from '../shared/coach.js';
 import { BOARD, feedback, points, streak, summary } from '../shared/progress.js';
 import { checkoutSignatureOk, createRazorpayOrder, webhookSignatureOk } from './payments.js';
 
@@ -64,25 +66,22 @@ export function createApp({ db, content, config, provider }) {
   const holds = (userId, mockId) => !!db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', userId, mockId);
   /** A paper by id. Free sets and full mocks are written once for each student, from questions that student has never had, and then kept. */
   function paperFor(userId, mockId, create = false) {
-    const [, no, freeExam] = /^free-(\d)-(.+)$/.exec(mockId) || [], listed = freeExam ? null : content.mock(mockId);
-    if (!freeExam && !listed?.personal) return listed;
-    const examId = freeExam || listed.exam_id;
+    const extra = special(mockId);
+    if (extra?.kind === 'daily') return daily.daily(mockId, create);
+    const [, no, freeExam] = /^free-(\d)-(.+)$/.exec(mockId) || [], listed = freeExam || extra ? null : content.mock(mockId);
+    if (!freeExam && !extra && !listed?.personal) return listed;
+    const examId = freeExam || extra?.exam_id || listed.exam_id;
     const saved = db.get('SELECT body FROM papers WHERE user_id = ? AND mock_id = ?', userId, mockId);
-    if (saved) return JSON.parse(saved.body);
+    if (saved) return withExamRules(JSON.parse(saved.body), content.exam(examId));
+    if (extra) { const set = create && daily.personal(userId, mockId); if (!set) return null; daily.keep(userId, set); return paperFor(userId, mockId); }
     if (!freeExam && !holds(userId, mockId)) return listed;
     const exam = create && (!freeExam || (no >= 1 && no <= FREE_SETS)) && content.exam(examId);
     if (!exam) return null;
-    // Everything this student has had before, in any exam.
-    const avoid = db.all('SELECT body FROM papers WHERE user_id = ?', userId).flatMap((p) => asked(JSON.parse(p.body)));
-    const uses = new Map(db.all("SELECT item, n FROM bank_uses WHERE n > 1 OR item NOT LIKE 'q:%'").map((x) => [x.item, x.n]));
-    const set = (freeExam ? buildSet : buildFull)(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), bank: content.bank(exam.id), uses, id: mockId, title: freeExam ? `Free set ${no}` : listed.title, avoid });
-    db.tx(() => {
-      if (!db.run('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)', userId, mockId, JSON.stringify(set), Date.now()).changes) return;
-      for (const item of tally(set)) db.run('INSERT INTO bank_uses VALUES (?,1) ON CONFLICT (item) DO UPDATE SET n = n + 1', item);
-    });
+    const set = (freeExam ? buildSet : buildFull)(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), bank: content.bank(exam.id), uses: daily.uses(), id: mockId, title: freeExam ? `Free set ${no}` : listed.title, avoid: daily.hadBy(userId) });
+    daily.keep(userId, set);
     return paperFor(userId, mockId);
   }
-  const needMock = (mockId, user) => { const m = paperFor(user.id, String(mockId), true); if (!m) throw new Oops(404, 'This mock is not available.'); return m; };
+  const needMock = (mockId, user) => { const five = dailyTimes(String(mockId)); if (five && Date.now() < five.opens) throw new Oops(403, 'The 5 AM test opens at 5:00 am, Indian time.'); const m = paperFor(user.id, String(mockId), true); if (!m) throw new Oops(404, 'This mock is not available.'); return m; };
   const owns = (user, mock) => mock.free || holds(user.id, mock.id);
   const parse = (a) => ({ ...a, state: JSON.parse(a.state) });
 
@@ -99,14 +98,17 @@ export function createApp({ db, content, config, provider }) {
 
   function finish(a, mock, now = Date.now()) {
     const r = mark(mock, a.state.answers, a.state.times);
-    const submitted = Math.min(now, a.ends);
+    const submitted = Math.min(now, a.ends), five = dailyTimes(mock.id);
+    // The 5 AM rank is only for those who started between 5:00 and 5:15.
+    const live = five ? a.started >= five.opens && a.started < five.closes : !mock.free;
     const saved = db.run('UPDATE attempts SET submitted = ?, score = ?, max = ?, ranked = ?, state = ? WHERE id = ? AND submitted IS NULL',
-      submitted, r.score, r.max, a.first && !mock.free && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
-    if (saved.changes) keepResult(mock, r, { ...a, submitted });
+      submitted, r.score, r.max, a.first && live && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
+    if (saved.changes) daily.after(a.user_id, mock, r, keepResult(mock, r, { ...a, submitted }));
   }
   function keepResult(mock, marks, a) {
     const x = summary(mock, marks, a);
     db.run('INSERT OR IGNORE INTO results VALUES (?,?,?,?,?,?,?,?,?,?)', a.id, a.user_id, x.exam_id, x.submitted, x.pct, x.right, x.wrong, x.total, x.counts ? 1 : 0, JSON.stringify(x.topics));
+    return x;
   }
 
   /** Marks papers whose time ended and that were never handed in. */
@@ -125,7 +127,8 @@ export function createApp({ db, content, config, provider }) {
     return { count: n, rank: above + 1, percentile: Math.round((below / n) * 1000) / 10 };
   }
 
-  const resultsOf = (userId) => db.all('SELECT * FROM results WHERE user_id = ? ORDER BY submitted DESC LIMIT 200', userId).map((x) => ({ ...x, topics: JSON.parse(x.topics) }));
+  const resultsOf = (userId) => db.all('SELECT r.*, a.mock_id FROM results r JOIN attempts a ON a.id = r.attempt_id WHERE r.user_id = ? ORDER BY r.submitted DESC LIMIT 200', userId).map((x) => ({ ...x, topics: JSON.parse(x.topics) }));
+  const daily = coach({ db, content, Oops, resultsOf });
   // Papers marked before results were kept.
   for (const row of db.all('SELECT a.* FROM attempts a LEFT JOIN results r ON r.attempt_id = a.id WHERE a.submitted IS NOT NULL AND r.attempt_id IS NULL LIMIT 5000')) {
     const m = paperFor(row.user_id, row.mock_id), a = parse(row);
@@ -147,7 +150,7 @@ export function createApp({ db, content, config, provider }) {
       schedules: Object.fromEntries(db.all('SELECT mock_id, at FROM schedules WHERE user_id = ?', u.id).map((r) => [r.mock_id, r.at])),
       attempts: db.all('SELECT id, mock_id, started, ends, submitted, score, max, first FROM attempts WHERE user_id = ? ORDER BY started DESC LIMIT 200', u.id),
       checking: db.all("SELECT id, mocks, amount, payment utr FROM orders WHERE user_id = ? AND provider = 'upi' AND status = 'review' ORDER BY created DESC", u.id).map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
-      now: Date.now(),
+      target: daily.targetOf(u.id), now: Date.now(),
     });
   });
 
@@ -202,6 +205,15 @@ export function createApp({ db, content, config, provider }) {
     const u = need(req), rows = resultsOf(u.id);
     res.json({ rows: rows.map(({ user_id, attempt_id, ...x }) => x), streak: streak(rows) });
   });
+
+  app.get('/api/today', (req, res) => { const u = need(req); closeExpired(u.id); res.json(daily.today(u.id)); });
+  app.put('/api/target', (req, res) => { const u = need(req); daily.setTarget(u.id, req.body); res.json({ target: daily.targetOf(u.id) }); });
+  app.get('/api/daily/:exam', (req, res) => { const u = need(req), exam = content.exam(req.params.exam); if (!exam) throw new Oops(404, 'Exam not found.'); closeExpired(u.id); res.json(daily.dailyState(u.id, exam)); });
+  app.post('/api/journey', (req, res) => { const u = need(req); res.json({ mock: daily.startJourney(u.id, String(req.body?.exam ?? '')) }); });
+  app.post('/api/drill', (req, res) => { const u = need(req), exam = content.exam(String(req.body?.exam ?? '')); if (!exam) throw new Oops(404, 'Exam not found.'); res.json({ mock: daily.drill(u.id, exam, String(req.body?.topic ?? '')) }); });
+  app.get('/api/reviews', (req, res) => { const u = need(req); res.json(daily.reviews(u.id, (m) => paperFor(u.id, m))); });
+  app.post('/api/reviews/:id', (req, res) => { const u = need(req); res.json(daily.answerReview(u.id, Number(req.params.id), req.body?.answer)); });
+  app.get('/api/proof', (req, res) => res.json(daily.proofPage()));
 
   app.post('/api/register', async (req, res) => {
     if (config.googleClientId) throw new Oops(403, 'Please sign in with Google.');
@@ -364,9 +376,12 @@ export function createApp({ db, content, config, provider }) {
   app.get('/api/attempts/:id/result', (req, res) => {
     const a = myAttempt(req), mock = needMock(a.mock_id, req.user);
     if (!a.submitted) throw new Oops(409, 'This paper is not submitted yet.');
-    const extra = { standing: standing(a) }, before = resultsOf(a.user_id).filter((x) => x.exam_id === mock.exam_id && x.submitted < a.submitted);
+    // Nobody sees answers while others may still be writing the 5 AM test.
+    const five = dailyTimes(mock.id);
+    if (five && Date.now() < five.ranks) return res.json({ waiting: five.ranks, now: Date.now(), exam_id: mock.exam_id, live: !!a.ranked });
+    const extra = { standing: five ? null : standing(a), board: five ? daily.boardFor(mock.id, a.user_id) : null }, before = resultsOf(a.user_id).filter((x) => x.exam_id === mock.exam_id && x.submitted < a.submitted && special(x.mock_id)?.kind !== 'drill');
     const marks = mark(mock, a.state.answers, a.state.times);
-    res.json(buildResult(mock, a, { ...extra, feedback: feedback({ marks, minutes: mock.duration_min, skip: mock.skip_option?.text.en, before }) }));
+    res.json(buildResult(mock, a, { ...extra, guess: guessReport(mock, marks, a.state.sure), feedback: feedback({ marks, minutes: mock.duration_min, skip: mock.skip_option?.text.en, before }) }));
   });
 
   /** Questions the student last got wrong, newest first. */
@@ -374,7 +389,7 @@ export function createApp({ db, content, config, provider }) {
     const u = need(req), seen = new Set(), out = [];
     for (const row of db.all('SELECT * FROM attempts WHERE user_id = ? AND submitted IS NOT NULL ORDER BY submitted DESC LIMIT 100', u.id)) {
       const mock = paperFor(u.id, row.mock_id);
-      if (!mock) continue;
+      if (!mock || Date.now() < (dailyTimes(row.mock_id)?.ranks ?? 0)) continue;
       const { answers = {} } = JSON.parse(row.state);
       const status = new Map(mark(mock, answers).questions.map((q) => [q.id, q.status]));
       for (const q of allQuestions(mock)) {

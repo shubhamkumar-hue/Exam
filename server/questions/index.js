@@ -17,6 +17,8 @@ const keyOf = (q, group = '') => group + same(`${q.text.en} ${q.options?.[q.answ
 const groupKey = (g) => `set:${same(`${g.text?.en || ''} ${JSON.stringify(g.table || '')}`)}${g.svg || ''}`;
 /** What a set already asked, so the student's next set can avoid it. */
 export const asked = (set) => set.sections.flatMap((s) => [...s.questions.filter((q) => !q.group_id).map((q) => keyOf(q)), ...s.groups.map(groupKey)]);
+/** The same, for one question or the passage it hangs on. */
+export const keyFor = (q, group) => (group ? groupKey(group) : keyOf(q));
 /** One question goes to this many students before any other choice is used up. */
 export const SHARED_BY = 10;
 const mark = (key) => `q:${crypto.createHash('sha1').update(key).digest('base64url').slice(0, 14)}`;
@@ -74,7 +76,7 @@ export const covered = (exam, patterns = [], bank = []) => exam.sections.filter(
 /** How hard our own questions are, over a whole paper. */
 const LEVELS = { easy: 0.25, medium: 0.5, hard: 0.25 };
 
-export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(), size = FREE_SIZE, id, title, avoid = [], free = true }) {
+export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(), size = FREE_SIZE, id, title, avoid = [], free = true, cap = SHARED_BY, home: state = true }) {
   const r = rng(seed), n = exam.options_per_question || 4, secs = covered(exam, patterns, bank), used = new Set(avoid);
   const perQuestion = exam.duration_min / exam.sections.reduce((a, s) => a + s.questions, 0);
   const counts = split(size, secs.map((s) => s.questions));
@@ -88,7 +90,7 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
     if (!parts.length) parts.push({ label: null, weight: 1, make: writes ? sections[s.id] || general : null });
     // A weightage that only says "passages" still leaves us our own kinds of question for the section.
     if (writes && sections[s.id] && !parts.some((p) => p.make)) for (const p of parts) p.make = sections[s.id];
-    if (home[exam.id] || (exam.id === 'wbcs-pre' && bank.length)) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
+    if (state && (home[exam.id] || (exam.id === 'wbcs-pre' && bank.length))) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
     split(counts[si], parts.map((p) => p.weight)).forEach((left, i) => { parts[i].left = left; });
     return { s, mine, parts, groups: [], got: [], left: () => parts.reduce((a, p) => a + p.left, 0) };
   });
@@ -109,7 +111,7 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
     for (const q of list) {
       const key = keyOf(q, gid || '');
       if (used.has(key)) continue;
-      used.add(key); sec.got.push({ part: sec.parts.indexOf(part), q: { ...q, group_id: gid, marks: sec.s.marks_per_q, negative: q.type === 'numeric' ? 0 : sec.s.negative } }); added++;
+      used.add(key); sec.got.push({ part: sec.parts.indexOf(part), q: { ...q, area: q.area ?? part.label, group_id: gid, marks: sec.s.marks_per_q, negative: q.type === 'numeric' ? 0 : sec.s.negative } }); added++;
     }
     part.left -= added;
     return added;
@@ -121,7 +123,7 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
     const part = sec.parts.find((x) => (x.label === null || x.label === p.area) && x.left > 0) || (loose && [...sec.parts].sort((a, b) => b.left - a.left).find((x) => x.left > 0));
     if (!part) return 0;
     const made = freshest(() => fromPattern(p, r, n, exam.name));
-    if (made && !open && made.had >= SHARED_BY) return 0;
+    if (made && !open && made.had >= cap) return 0;
     const room = Math.min(most, loose || made?.group ? sec.left() : part.left);
     if (!made || (made.group && room < Math.min(2, made.questions.length))) return 0;
     const got = add(sec, part, made.questions.slice(0, room), made.group);
@@ -146,7 +148,7 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
   const draw = (sec, part, kinds) => {
     const n4 = {}, items = r.shuffle(bank.filter((b) => kinds.includes(b.kind)));
     for (let t = 0; part.left > 0 && t < 400; t++) {
-      const total = have.easy + have.medium + have.hard + 1, score = (b) => (n4[b.kind] || 0) * 10 + Math.max(0, have[b.level] / total - LEVELS[b.level]) * 40 + (b.once ? (uses.get(b.id) || 0) * 3 + ((uses.get(b.id) || 0) >= SHARED_BY ? 300 : 0) : (uses.get(b.id) || 0) * 0.2);
+      const total = have.easy + have.medium + have.hard + 1, score = (b) => (n4[b.kind] || 0) * 10 + Math.max(0, have[b.level] / total - LEVELS[b.level]) * 40 + (b.once ? (uses.get(b.id) || 0) * 3 + ((uses.get(b.id) || 0) >= cap ? 300 : 0) : (uses.get(b.id) || 0) * 0.2);
       let best = null, low = Infinity;
       for (const b of items) if (!did.has(b.id)) { const x = score(b); if (x < low) { low = x; best = b; } }
       if (!best) break;
