@@ -11,6 +11,7 @@ import { themeOf } from './themes.js';
 import { Home, Exams, Category, Exam } from './pages/store.jsx';
 import { Login, My, Mistakes, Help, Admin } from './pages/account.jsx';
 import { Comeback, Five, Proof, Today } from './pages/today.jsx';
+import { Start } from './pages/start.jsx';
 import { special } from '../../shared/coach.js';
 import { Cart } from './pages/cart.jsx';
 import { Leaders } from './pages/leaders.jsx';
@@ -54,12 +55,16 @@ function Site() {
     };
     const busy = new Set((me.checking || []).flatMap((o) => o.mocks));
     const cart = me.cart.map(mock).filter((m) => m && m.price > 0 && !me.owned.includes(m.id) && !busy.has(m.id));
+    const ready = !!me.user && (!!me.target || !!me.user.admin);
     return {
       cart, addToCart: (mocks) => setCart(unique([...me.cart, ...mocks.map((m) => m.id)])), dropFromCart: (m) => setCart(me.cart.filter((x) => x !== m.id)),
       me, exams: c.exams, mocks: c.mocks, payments: c.payments, google: c.google, exam, mock, refresh,
       themeFor: (mockId) => themeOf(exam(mock(mockId)?.exam_id)?.category),
       owns: (m) => m.free || me.owned.includes(m.id),
-      buy: (mocks) => setShop({ step: 'pay', mocks }), plan: (m) => setShop({ step: 'plan', mocks: [m] }),
+      // Account and exam come first. What they wanted to buy waits in the cart.
+      buy(mocks) { if (ready) return setShop({ step: 'pay', mocks }); setCart(unique([...me.cart, ...mocks.map((m) => m.id)])); go('login', 'cart'); },
+      ready, sat: (id) => me.attempts.find((a) => a.mock_id === id && a.submitted),
+      plan: (m) => setShop({ step: 'plan', mocks: [m] }),
       sit(mockId) {
         if (!api.preview) {
           const w = window.open(href('test', mockId), 'exam', `popup,left=0,top=0,width=${screen.availWidth},height=${screen.availHeight}`);
@@ -73,10 +78,12 @@ function Site() {
 
   const [page, a] = route;
   const bare = page === 'test';
+  // Nobody gets past sign-up without choosing an exam: the plan, the papers and the gap all depend on it.
+  const first = me.user && !me.target && !me.user.admin && page !== 'help' && page !== 'result';
   return <App.Provider value={value}>
     {!bare && <Header route={route} />}
     <State s={{ ...cat, retry: load }}>{() =>
-      !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
+      first || page === 'start' ? <Start /> : !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
       page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={!api.plan ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
       page === 'admin' && me.user?.admin ? <Admin /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}

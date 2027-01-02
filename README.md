@@ -41,6 +41,21 @@ Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in 
 4. Under **Authorised JavaScript origins**, add `http://localhost`, `http://localhost:3000` and the real address of the site. No redirect address is needed.
 5. Copy the **Client ID** into `.env` as `GOOGLE_CLIENT_ID=...` and restart. The client secret is not used: do not store it here.
 
+## The way in
+
+Sign up with Google, choose the exam, take the Day 1 test, then follow the plan. Nobody gets past sign-up without an exam. Papers, payments and results belong to the Google account, so they are the same on every device. Every paper is taken once: after it is submitted, or its time ends, it cannot be opened again. The result and the answers stay open.
+
+## The full site on Vercel
+
+Vercel runs `api/index.js`, which is the same server with its database on Turso. The exam content and the settings are not on GitHub. They are kept in that database.
+
+1. In the Vercel project, open Storage, create a Turso database in Mumbai, and connect it to the project.
+2. In Google Cloud, Credentials, add the site's address to the Authorised JavaScript origins of the client ID.
+3. Put `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` and `ADMIN_EMAILS` in `.env`, then run `npm run publish-site`. Run it again after every change to exams, prices or questions.
+4. Redeploy. `scripts/vercel-build.js` checks all of this first. If something is missing it says what, and serves the free page from `docs` instead.
+
+`TURSO=1 npm test` runs the tests through the same kind of database.
+
 ## The daily plan
 
 The shared rules are in `shared/coach.js`, the server side in `server/coach.js`, the pages in `web/src/pages/today.jsx`.

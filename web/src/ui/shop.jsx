@@ -26,7 +26,7 @@ function Pay({ mocks, close, next }) {
     <ul class="bill">{left.map((m) => <li key={m.id}><span>{paperName(app.exam(m.exam_id), m)}</span><span>{rupees(m.price)}</span></li>)}
       {amount < full && <li><span>Bundle saving</span><span>−{rupees(full - amount)}</span></li>}
       <li class="sum"><span>Total</span><span>{rupees(amount)}</span></li></ul>
-    <p class="muted">One payment, no subscription. You can sit the paper again as often as you like, and read the explanations any time.</p>
+    <ul class="rules"><li>{left.length > 1 ? 'The papers open' : 'The paper opens'} in <strong>{app.me.user.email || 'this account'}</strong>, on any device where you sign in with it.</li><li>{left.length > 1 ? 'Each paper is' : 'It is'} taken once, like the real exam. After you submit, it cannot be taken again. Your result and every worked answer stay open.</li><li>One payment, no subscription.</li></ul>
     {err && <p class="error" role="alert">{err}</p>}
     <div class="row">{app.payments ? <Busy class="btn" run={async () => {
       setErr('');
@@ -43,7 +43,7 @@ function Pay({ mocks, close, next }) {
 function Upi({ order, close }) {
   const app = useApp();
   const [utr, setUtr] = useState(''), [err, setErr] = useState(''), [sent, setSent] = useState(false);
-  if (sent) return <Dialog key="sent" title="We have your payment details" onClose={close}><p>We match each payment with our bank account by hand. Your mock opens in My mocks as soon as that is done.</p><p>Reference number: <strong>{utr}</strong></p><div class="row"><button class="btn" onClick={() => { close(); go('my'); }}>Go to My mocks</button></div></Dialog>;
+  if (sent) return <Dialog key="sent" title="We have your payment details" onClose={close}><p>We match each payment with our bank account by hand. Your mock then opens in My mocks{app.me.user.email ? <>, in the account <strong>{app.me.user.email}</strong></> : ''}.</p><p>Reference number: <strong>{utr}</strong></p><div class="row"><button class="btn" onClick={() => { close(); go('my'); }}>Go to My mocks</button></div></Dialog>;
   return <Dialog key="upi" title="Pay by UPI" onClose={close}><div class="upi"><b>{rupees(order.amount / 100)}</b><img src={order.upi.qr} alt={`QR code to pay ${order.upi.name}`} /><p>Scan with any UPI app{order.upi.id ? <> or pay to <strong>{order.upi.id}</strong></> : ''}. Pay exactly {rupees(order.amount / 100)}.</p>{order.upi.link && <a class="btn ghost" href={order.upi.link}>Open my UPI app</a>}</div>
     <label>After paying, enter the 12-digit UPI reference number (UTR)<input id="utr" inputmode="numeric" autocomplete="off" maxLength="16" value={utr} onInput={(e) => setUtr(e.currentTarget.value)} /></label>
     {err && <p class="error" role="alert">{err}</p>}

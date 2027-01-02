@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api } from '#api';
 import { SKIP } from '../../../shared/engine.js';
-import { clock, count, Link, letter, num, paperName, say, spell, useApp, useLoad, useTick } from '../lib.jsx';
+import { clock, count, Link, letter, num, paperName, rupees, say, spell, useApp, useLoad, useTick } from '../lib.jsx';
 import { themeStyle } from '../themes.js';
 import { Busy, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 
@@ -52,6 +52,13 @@ function Guesses({ g }) {
 
 const label = { right: 'Right', wrong: 'Wrong', sure: 'Sure but wrong', skipped: 'Not answered', blank: 'Left unmarked', notCounted: 'Not counted' };
 
+/** What comes after a paper: the plan after day 1, and a full mock when there is one left to take. */
+function After({ mock, app }) {
+  const day1 = /^check-1-/.test(mock.id), full = app.mocks.filter((m) => m.exam_id === mock.exam_id && m.price > 0 && !app.sat(m.id)), mine = full.find((m) => app.owns(m)), buy = full[0];
+  if (!app.me.user || /^(daily|drill)-/.test(mock.id)) return null;
+  return <section class="wrap after"><div><strong>{day1 ? 'Your gap is ready' : 'Your plan is updated'}</strong><span>See how far the cutoff is and what to work on today.</span></div><div class="row"><Link class="btn" to={['today']}>{day1 ? 'See my gap' : 'Today\'s plan'}</Link>{mine ? <button class="btn ghost" onClick={() => app.sit(mine.id)}>Take your full mock</button> : buy && <Link class="btn ghost" to={['exam', mock.exam_id]}>Full mock, {rupees(buy.price)}</Link>}</div></section>;
+}
+
 function Sheet({ d, app }) {
   const { mock, marks, attempt, standing, solutions, feedback: fb } = d;
   const exam = app.exam(mock.exam_id);
@@ -62,9 +69,11 @@ function Sheet({ d, app }) {
   return <main style={themeStyle(exam?.category)}>
     <section class="score"><div class="wrap">
       <div class="score-main"><p>{paperName(exam, mock)}</p><h1>{num(marks.score)}<small> of {num(marks.max)}</small></h1>
-        <p>{api.open && /^daily-/.test(mock.id) ? 'Your next 5 AM test is tomorrow.' : d.board ? (d.board.mine ? `Rank ${num(d.board.mine.rank)} of ${num(d.board.count)} in the live test.` : 'Taken as practice, so it has no rank.') : standing?.percentile != null ? `Ahead of ${standing.percentile}% of ${num(standing.count)} students, rank ${num(standing.rank)}.` : standing ? `Your rank appears once ${standing.needed} students have taken this paper. ${num(standing.count)} so far.` : attempt.first ? 'Your first attempt at this paper.' : 'A repeat attempt, for practice.'}</p></div>
+        <p>{api.open && /^daily-/.test(mock.id) ? 'Your next 5 AM test is tomorrow.' : d.board ? (d.board.mine ? `Rank ${num(d.board.mine.rank)} of ${num(d.board.count)} in the live test.` : 'Taken as practice, so it has no rank.') : standing?.percentile != null ? `Ahead of ${standing.percentile}% of ${num(standing.count)} students, rank ${num(standing.rank)}.` : standing ? `Your rank appears once ${standing.needed} students have taken this paper. ${num(standing.count)} so far.` : 'Taken once. The answers stay open below.'}</p></div>
       <dl><div><dt>Right</dt><dd>{marks.right}</dd></div><div><dt>Wrong</dt><dd>{marks.wrong}</dd></div><div><dt>{mock.skip_option ? 'Chose to skip' : 'Not answered'}</dt><dd>{marks.skipped}</dd></div>{mock.skip_option && <div><dt>Left unmarked</dt><dd>{marks.blank}</dd></div>}<div><dt>Accuracy</dt><dd>{marks.accuracy === null ? 'None' : `${marks.accuracy}%`}</dd></div><div><dt>Lost to negatives</dt><dd>{num(marks.lost)}</dd></div><div><dt>Time used</dt><dd>{spell(marks.time)}</dd></div></dl>
     </div></section>
+
+    <After mock={mock} app={app} />
 
     <section class="wrap band two">
       <div><h2>Section by section</h2><div class="weights one">{marks.sections.map((x) => <div key={x.id} class="secrow"><p><strong>{x.name}</strong><b>{num(x.score)} of {num(x.max)}</b></p><div class="stack3" role="img" aria-label={`${x.right} right, ${x.wrong} wrong, ${x.skipped} not answered`}><i class="ok" style={{ flex: x.right }} /><i class="no" style={{ flex: x.wrong }} /><i style={{ flex: x.skipped + x.blank + x.notCounted }} /></div><p class="muted">{x.right} right, {x.wrong} wrong, {x.skipped + x.blank} not answered{x.notCounted ? `, ${x.notCounted} not counted` : ''}. {spell(x.time)}.</p></div>)}</div></div>

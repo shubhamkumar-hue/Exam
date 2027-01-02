@@ -10,6 +10,28 @@ const fresh = () => ({ user: null, owned: [], schedules: {}, attempts: [] });
 let mem = fresh();
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
+/** Two students on one device each have their own papers, plan and cart, kept by email. Signing in swaps them. */
+const spot = (email) => `${KEY}:${email}`;
+function enter(name, email) {
+  const id = email.trim().toLowerCase(), old = mem.user;
+  if (old?.email === id) { old.name = name; return keep(); }
+  // Work done here before sign-up asked for an email goes to the first sign-up with the same name.
+  const mine = old && !old.email && old.name.trim().toLowerCase() === name.trim().toLowerCase();
+  if (!mine) {
+    if (old?.email) leave();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(spot(id))); } catch {}
+    for (const k of Object.keys(mem)) delete mem[k];
+    Object.assign(mem, fresh(), { reviews: null, journeys: {}, drills: [] }, saved);
+  }
+  mem.user = { name: mem.user?.name || name.trim(), email: id }; keep();
+}
+function leave() {
+  if (mem.user?.email) try { localStorage.setItem(spot(mem.user.email), JSON.stringify(mem)); } catch {}
+  for (const k of Object.keys(mem)) delete mem[k];
+  Object.assign(mem, fresh(), { reviews: null, journeys: {}, drills: [] }); keep();
+}
+const signedIn = () => (open ? (mem.user?.email ? mem.user : null) : mem.user);
 let content;
 async function load() {
   if (!content) content = fetch('./content.json').then((r) => { if (!r.ok) throw new Error('The question sets did not load. Please reload.'); return r.json(); }).catch((e) => { content = null; throw e; });
@@ -48,16 +70,17 @@ export const api = {
   },
   async me() {
     for (const a of mem.attempts) if (!a.submitted && a.ends < Date.now()) { try { finish(a, await find(a.mock_id), a.ends); } catch {} }
-    return { user: open && api.site ? null : mem.user, owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, target: mem.target || null, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
+    return { user: open && api.site ? null : signedIn(), owned: mem.owned, cart: mem.cart || [], schedules: mem.schedules, target: mem.target || null, now: Date.now(), attempts: mem.attempts.map(({ state, ...a }) => a).sort((a, b) => b.started - a.started) };
   },
-  async register({ name, mobile }) { mem.user = { name: String(name).trim() || 'Student', ...(!open && { mobile: String(mobile) }) }; keep(); },
+  async register({ name, mobile, email }) { if (open) return enter(String(name), String(email)); mem.user = { name: String(name).trim() || 'Student', ...(!open && { mobile: String(mobile) }) }; keep(); },
   async login({ mobile }) { mem.user = { name: mem.user?.name || 'Student', mobile: String(mobile) }; keep(); },
   /** With no server, Google's token only gives the name to show. Nothing private depends on it. */
-  async google(token) { const body = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); mem.user = { name: body.name || 'Student' }; keep(); },
+  async google(token) { const body = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); if (open) enter(body.name || 'Student', body.email || 'student'); else { mem.user = { name: body.name || 'Student' }; keep(); } },
+  async profile({ name }) { if (name) mem.user.name = String(name).trim(); keep(); },
   async progress() { const list = await rows(); return { rows: list, streak: streak(list) }; },
   async target({ exam, category, marks }) { mem.target = { exam_id: exam, category: category || null, marks: marks ?? null }; keep(); return { target: mem.target }; },
   async today() { if (plan) return plan.today(); const list = await rows(), c = await load(), e = mem.target && c.exams.find((x) => x.id === mem.target.exam_id); return { target: e ? mem.target : null, now: Date.now(), streak: streak(list), ...(e && { gap: gapTo(e, list, mem.target) }) }; },
-  async logout() { mem.user = null; keep(); },
+  async logout() { if (open) leave(); else { mem.user = null; keep(); } },
   async buy(mocks) {
     mem.owned = [...new Set([...mocks, ...mem.owned])]; keep();
     return true;
@@ -67,7 +90,7 @@ export const api = {
   async cover(id) {
     plan?.gate(id);
     const m = await find(id), p = publicPaper(m);
-    return { ...p, resume: mem.attempts.some((a) => a.mock_id === id && !a.submitted && a.ends > Date.now()), sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) };
+    return { ...p, done: mem.attempts.some((a) => a.mock_id === id && !a.submitted && a.ends > Date.now()) ? null : mem.attempts.find((a) => a.mock_id === id && a.submitted)?.id || null, resume: mem.attempts.some((a) => a.mock_id === id && !a.submitted && a.ends > Date.now()), sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) };
   },
   async start(id) {
     plan?.gate(id); await plan?.ready();
@@ -75,6 +98,7 @@ export const api = {
     let a = mem.attempts.find((x) => x.mock_id === id && !x.submitted);
     if (a && a.ends <= now) { finish(a, m, a.ends); a = null; }
     if (!a) {
+      if (mem.attempts.some((x) => x.mock_id === id)) throw new Error('You have already taken this paper. Each paper can be taken once. Your result and the answers are in My mocks.');
       a = { id: `p${now}`, mock_id: id, started: now, ends: now + attemptLength(m), submitted: null, state: cleanState(m), first: !mem.attempts.some((x) => x.mock_id === id), ...(plan?.liveNow(id, now) && !mem.attempts.some((x) => x.mock_id === id) && { live: true }) };
       mem.attempts.push(a); delete mem.schedules[id]; keep();
     }

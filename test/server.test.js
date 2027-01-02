@@ -7,7 +7,8 @@ import os from 'node:os';
 import { createApp } from '../server/app.js';
 import { contentStore } from '../server/content.js';
 import { makeAdmins } from '../server/auth.js';
-import { openDb } from '../server/db.js';
+import { openDb, openTurso } from '../server/db.js';
+import { Worker } from 'node:worker_threads';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'content-'));
@@ -20,7 +21,10 @@ fs.writeFileSync(path.join(dir, 'mocks/broken.json'), '{');
 
 const razorpay = { keyId: 'k', keySecret: 'secret', webhookSecret: 'hook' };
 async function site(provider, from = dir, extra = {}) {
-  const db = openDb(':memory:');
+  // TURSO=1 runs every test through the web database that Vercel uses.
+  let turso = null, db;
+  if (process.env.TURSO) { turso = new Worker(new URL('../fixtures/turso-server.js', import.meta.url), { workerData: { file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'turso-')), 'site.db') } }); db = openTurso(await new Promise((ok) => turso.once('message', ok)), 'secret'); turso.unref(); }
+  else db = openDb(':memory:');
   const app = createApp({ db, content: contentStore(from), provider, config: { root, production: false, razorpay, upi: { id: 'shop@upi', name: 'Shop', qrFile: '' }, adminMobiles: ['9000000001'], ...extra } });
   const server = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -130,8 +134,9 @@ test('every student gets a different free set, and keeps it', async (t) => {
   const [x, y] = [await a('POST', '/api/attempts', { mock: id }), await b('POST', '/api/attempts', { mock: id })];
   assert.notEqual(text(x), text(y));
   assert.ok(!/"(answer|explanation|past_year)"/.test(JSON.stringify(x.body.paper)));
-  await a('POST', `/api/attempts/${x.body.id}/submit`, {});
   assert.equal(text(await a('POST', '/api/attempts', { mock: id })), text(x));
+  await a('POST', `/api/attempts/${x.body.id}/submit`, {});
+  assert.equal((await a('POST', '/api/attempts', { mock: id })).status, 409, 'a free set is taken once too');
   assert.equal((await a('GET', `/api/attempts/${x.body.id}/result`)).body.standing, null);
   for (const bad of ['free-1-nothing', 'free-9-sbi-clerk-pre', 'free-0-sbi-clerk-pre']) assert.equal((await a('GET', `/api/papers/${bad}/cover`)).status, 404);
   const second = await a('POST', '/api/attempts', { mock: id.replace('free-1', 'free-2') });
@@ -317,4 +322,31 @@ test('the gap, topic practice, guesses, and the 30-day plan', async (t) => {
   await c('POST', `/api/attempts/${z.id}/submit`, fill(z.paper, 8));
   now = (await c('GET', '/api/today')).body; assert.ok(now.journey.final > now.journey.base); 
   const proof = (await c('GET', '/api/proof')).body; assert.equal(proof.average, undefined); assert.equal(proof.finished, 1);
+});
+
+test('a paper belongs to the email that paid for it, on every device, and is taken once', async (t) => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }), b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000);
+  const token = (sub, email) => { const x = `${b64({ alg: 'RS256', kid: 'k1' })}.${b64({ iss: 'https://accounts.google.com', aud: 'my-site', sub, email, email_verified: true, name: 'Asha Kumari', iat: now, exp: now + 3600 })}`; return `${x}.${crypto.sign('RSA-SHA256', Buffer.from(x), privateKey).toString('base64url')}`; };
+  const s = await site('upi', dir, { googleClientId: 'my-site', adminEmails: ['owner@example.com'], googleKeys: async () => [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] }); t.after(s.close);
+  const [phone, laptop, friend, owner] = [0, 1, 2, 3].map(() => s.client()), login = (c, sub, email) => c('POST', '/api/google', { credential: token(sub, email) });
+  await login(phone, '1', 'asha@example.com'); await login(friend, '2', 'ravi@example.com'); await login(owner, '9', 'Owner@example.com');
+  assert.equal((await phone('GET', '/api/me')).body.target, null, 'a new account has to choose an exam first');
+  assert.equal((await phone('PUT', '/api/profile', { name: '  Asha  K ' })).status, 200); assert.equal((await phone('PUT', '/api/profile', { name: 'x' })).status, 400);
+  const o = (await phone('POST', '/api/orders', { mocks: ['paid-01'] })).body;
+  await phone('POST', `/api/orders/${o.id}/utr`, { utr: '412345678902' });
+  assert.equal((await friend('GET', '/api/admin')).status, 404);
+  const seen = (await owner('GET', '/api/admin')).body.checking[0]; assert.equal(seen.mobile, 'asha@example.com'); assert.equal(seen.name, 'Asha K');
+  await owner('POST', `/api/admin/orders/${o.id}/approve`);
+  await login(laptop, '1', 'asha@example.com');
+  const me = (await laptop('GET', '/api/me')).body; assert.deepEqual(me.owned, ['paid-01']); assert.equal(me.user.email, 'asha@example.com');
+  assert.equal((await friend('POST', '/api/attempts', { mock: 'paid-01' })).status, 403);
+  const a = (await laptop('POST', '/api/attempts', { mock: 'paid-01' })).body;
+  assert.equal((await phone('POST', '/api/attempts', { mock: 'paid-01' })).body.id, a.id, 'the same paper goes on from another device');
+  assert.equal((await phone('GET', '/api/papers/paid-01/cover')).body.done, null);
+  await laptop('POST', `/api/attempts/${a.id}/submit`, { answers: { 'sb1-1': 1 } });
+  const again = await phone('POST', '/api/attempts', { mock: 'paid-01' }); assert.equal(again.status, 409); assert.match(again.body.error, /once/);
+  assert.equal((await phone('GET', '/api/papers/paid-01/cover')).body.done, a.id);
+  assert.equal((await phone('PUT', '/api/schedules/paid-01', { at: Date.now() + 3600000 })).status, 409);
+  assert.equal((await phone('POST', '/api/orders', { mocks: ['paid-01'] })).status, 409, 'nobody pays for it twice');
+  assert.equal((await phone('GET', `/api/attempts/${a.id}/result`)).status, 200);
 });

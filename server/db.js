@@ -1,14 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { connect } from './turso.js';
 
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  db.exec(TABLES);
+  return wrap(db);
+}
+/** The same database on Turso, for hosting where no file can be kept, such as Vercel. */
+export function openTurso(url, token) { const db = connect(url, token); db.exec(TABLES); return wrap(db); }
+
+const TABLES = `
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY, name TEXT NOT NULL, mobile TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (
@@ -60,7 +65,11 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, question_id TEXT NOT NULL,
       reason TEXT NOT NULL, created INTEGER NOT NULL, closed INTEGER);
-  `);
+    -- On Vercel only: the private exam content and the settings, put there by scripts/publish.js.
+    CREATE TABLE IF NOT EXISTS private_files (name TEXT NOT NULL, part INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (name, part));
+`;
+
+function wrap(db) {
   const cache = new Map();
   const q = (sql) => cache.get(sql) || (cache.set(sql, db.prepare(sql)), cache.get(sql));
   return {

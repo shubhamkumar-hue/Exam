@@ -52,7 +52,7 @@ export function Header({ route }) {
       {me.user && <><Link to={['my']} aria-current={on('my')}>My mocks</Link></>}
       {me.user?.admin && <Link to={['admin']} aria-current={on('admin')}>Sales</Link>}
       <Link class="cart-link" to={['cart']} aria-current={on('cart')} aria-label={`Cart, ${cart.length} ${cart.length === 1 ? 'mock' : 'mocks'}`}><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M3 4h2.4l2.3 11h10.2l2.1-8H6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><circle cx="9" cy="19.5" r="1.6" fill="currentColor" /><circle cx="16.5" cy="19.5" r="1.6" fill="currentColor" /></svg>{cart.length > 0 && <b>{cart.length}</b>}</Link>
-      {!me.user && <Link class="btn small" to={['login']}>{google || (api.open && !api.site) ? 'Sign in' : 'Create account'}</Link>}
+      {!me.user && <Link class="btn small" to={['login']}>Sign up</Link>}
     </nav></div></header>;
 }
 

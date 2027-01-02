@@ -43,7 +43,7 @@ export function sessions(db, { secure }) {
     user(req) {
       const token = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.cookie || '')?.[1];
       if (!token) return null;
-      return db.get('SELECT u.id, u.name, u.mobile FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?', hash(token), Date.now()) || null;
+      return db.get('SELECT u.id, u.name, u.mobile, p.email, p.google FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN profiles p ON p.user_id = u.id WHERE s.token = ? AND s.expires > ?', hash(token), Date.now()) || null;
     },
     end(req, res) {
       const token = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.cookie || '')?.[1];

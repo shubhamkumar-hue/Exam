@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '#api';
 import { aimOf, FIVE, fiveAm, PLAN_DAYS, RETURNS, total } from '../../../shared/coach.js';
 import { istDay } from '../../../shared/progress.js';
-import { count, clock, go, letter, Link, num, say, spell, useApp, useLoad, useTick } from '../lib.jsx';
+import { count, clock, go, rupees, letter, Link, num, say, spell, useApp, useLoad, useTick } from '../lib.jsx';
 import { Dawn } from '../ui/dawn.jsx';
 import { Busy, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
 import { Solution } from './result.jsx';
@@ -24,7 +24,7 @@ export function GapBar({ gap }) {
     <figcaption>Likely {num(now.low)} to {num(now.high)} of {num(all)}, from your last {count(now.questions, 'question')}. More papers make this sharper.</figcaption></figure>;
 }
 
-const cats = { UR: 'General (UR)', OBC: 'OBC', EWS: 'EWS', SC: 'SC', ST: 'ST' };
+export const cats = { UR: 'General (UR)', OBC: 'OBC', EWS: 'EWS', SC: 'SC', ST: 'ST' };
 function Target({ now, done, close }) {
   const app = useApp(), [exam, setExam] = useState(now?.exam_id || ''), [category, setCategory] = useState(now?.category || ''), [marks, setMarks] = useState(now?.marks ?? ''), [err, setErr] = useState('');
   const e = app.exam(exam), c = e?.cutoff, list = Object.keys(c?.cutoffs || {});
@@ -52,7 +52,7 @@ export function Today() {
   return <State s={s}>{(d) => {
     if (!d.target || edit) return <main class="wrap pad narrow"><h1>{edit ? 'Change your target' : 'What are you aiming at?'}</h1><p>Your gap is measured against this cutoff.</p><Target now={d.target} done={() => { setEdit(false); s.retry(); }} close={edit ? () => setEdit(false) : null} /></main>;
     const exam = app.exam(d.target.exam_id), g = d.gap, j = d.journey, line = lineOf(g), sets = app.mocks.filter((m) => m.exam_id === exam.id), took = (m) => app.me.attempts.some((a) => a.mock_id === m.id && a.submitted);
-    const next = sets.find((m) => !m.free && app.owns(m) && !took(m)) || sets.find((m) => m.free && !took(m)), begin = async () => { setErr(''); try { app.sit((await api.journey(exam.id)).mock); } catch (x) { setErr(x.message); } };
+    const offer = sets.find((m) => m.price > 0 && !app.owns(m) && !app.me.checking?.some((o) => o.mocks.includes(m.id))), next = sets.find((m) => !m.free && app.owns(m) && !took(m)) || sets.find((m) => m.free && !took(m)), begin = async () => { setErr(''); try { app.sit((await api.journey(exam.id)).mock); } catch (x) { setErr(x.message); } };
     const weak = api.open ? g.topics.find((t) => t.topic === d.practice) || (d.drilled && g.topics[0]) : g.topics[0], day = d.daily;
     let n = 0;
     return <main>
@@ -69,6 +69,7 @@ export function Today() {
           {d.reviews && <Step n={++n} done={!d.reviews.due} title={d.reviews.due ? `${count(d.reviews.due, 'mistake')} to win back` : 'No mistakes due today'} text={d.reviews.due ? 'The same types of question, with new numbers where we can.' : d.reviews.waiting ? `${d.reviews.waiting} will come back in the next days.` : 'Wrong answers come back here after 1, 3 and 7 days.'}>{d.reviews.due > 0 && <Link class="btn" to={['mistakes']}>Start</Link>}</Step>}
           {weak && api.plan && <Step n={++n} done={d.drilled} title={d.drilled ? 'Topic practice' : `10 questions on ${weak.topic}`} text={d.drilled ? 'Done for today. The next one opens tomorrow.' : `It can bring about ${num(weak.gain)} marks in the real paper.`}>{!d.drilled && <Busy class="btn" run={async () => { setErr(''); try { app.sit((await api.drill(exam.id, weak.topic)).mock); } catch (x) { setErr(x.message); } }}>Start</Busy>}</Step>}
           {next && (j?.started || !api.plan) && <Step n={++n} title={next.title} text={`${count(next.questions, 'question')}, ${next.duration_min} minutes. Each paper sharpens your estimate.`}><button class="btn ghost" onClick={() => app.sit(next.id)}>Start</button></Step>}
+          {offer && j?.started && (!next || next.free) && <Step n={++n} title={`Full mock, ${rupees(offer.price)}`} text={`The whole paper: ${count(offer.questions, 'question')}, ${offer.duration_min} minutes. It opens in your account, and you take it once.`}>{api.open ? <Link class="btn ghost" to={['exam', exam.id]}>See it</Link> : <button class="btn ghost" onClick={() => app.buy([offer])}>Buy</button>}</Step>}
         </ol>{api.open && <p class="muted">Your plan is saved in this browser only. Use the same phone or computer each day, and do not clear its data.</p>}</section>
         {g.topics.length > 0 && <section><h2>Where your marks are</h2><ul class="gains">{g.topics.map((t) => <li key={t.topic}><b>+{num(t.gain)}</b><div><strong>{t.topic}</strong><span>You got {t.right} of {t.seen} right. The exam asks about {t.asked}.</span></div></li>)}</ul><p class="muted">What each topic could add to a full paper if you got 3 in 4 right. An estimate from your own answers, not a promise.</p></section>}
         {j?.started && <section><h2>Your 30 days</h2><Month day={j.day} /><p>{j.finished ? `Day 1: ${num(j.base)}%. Day ${PLAN_DAYS}: ${num(j.final)}%. ${j.final > j.base ? `That is ${num(j.final - j.base)} points up.` : 'Your marks have not gone up yet. Work on the topics above and sit another paper.'}` : `Day 1: ${num(j.base)}%. ${j.open ? `Your day ${PLAN_DAYS} test is open.` : `Your day ${PLAN_DAYS} test opens in ${count(PLAN_DAYS - j.day, 'day')}.`}`} {d.streak > 1 ? `You have practised ${d.streak} days in a row.` : ''}</p></section>}

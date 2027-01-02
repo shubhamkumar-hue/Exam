@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '#api';
 import { SKIP } from '../../../shared/engine.js';
-import { clock, go, letter, num, say, shortTitle, spell, store, useApp, useLoad } from '../lib.jsx';
+import { clock, go, letter, Link, num, say, shortTitle, spell, store, useApp, useLoad } from '../lib.jsx';
 import { themeStyle } from '../themes.js';
 import { Dawn } from '../ui/dawn.jsx';
 import { Dialog, Figure, Group, LangSwitch, State, Text } from '../ui/parts.jsx';
@@ -21,14 +21,17 @@ export function Test({ mockId }) {
   const app = useApp();
   const [run, setRun] = useState(null), [err, setErr] = useState('');
   const cover = useLoad(() => (app.me.user ? api.cover(mockId) : Promise.reject(new Error('Please log in first.'))), [mockId, !!app.me.user]);
-  if (!app.me.user) return <main class="wrap pad narrow"><h1>Log in to open this paper</h1><p>{api.open ? 'Sign in with your name to start.' : 'Your answers and result are saved in your account.'}</p><button class="btn" onClick={() => go('login', 'test', mockId)}>{api.open ? 'Sign in' : 'Log in or create an account'}</button></main>;
+  if (!app.me.user) return <main class="wrap pad narrow"><h1>Sign in to open this paper</h1><p>Your answers and result are saved in your account.</p><button class="btn" onClick={() => go('login', 'test', mockId)}>Sign up or sign in</button></main>;
   if (run) return <Paper run={run} mockId={mockId} />;
-  return <State s={cover}>{(c) => <Cover c={c} err={err} back={() => { if (window.opener) window.close(); go('exam', c.exam_id); }} start={async () => {
+  return <State s={cover}>{(c) => c.done ? <Taken c={c} app={app} /> : <Cover c={c} err={err} back={() => { if (window.opener) window.close(); go('exam', c.exam_id); }} start={async () => {
     setErr('');
     const fs = await full.enter(); // must come first, while the click still counts
     try { const r = await api.start(mockId); setRun({ ...r, fs, skew: r.now - Date.now() }); } catch (e) { full.leave(); setErr(e.message); }
   }} />}</State>;
 }
+
+/** A paper is taken once. What is left is the result and the answers. */
+const Taken = ({ c, app }) => <main class="wrap pad narrow"><h1>You have taken this paper</h1><p>{app.exam(c.exam_id)?.name}, {shortTitle(app.exam(c.exam_id), c)}. Each paper is taken once, like the real exam. Your result and every worked answer stay open.</p><div class="row"><Link class="btn" to={['result', c.done]}>See my result</Link><Link class="btn ghost" to={['today']}>Today's plan</Link></div></main>;
 
 function Cover({ c, start, back, err }) {
   const app = useApp();
@@ -37,7 +40,7 @@ function Cover({ c, start, back, err }) {
   const list = (v) => [...new Set(v.map((x) => num(x)))].join(' or ');
   return <main class="cover" style={themeStyle(exam?.category)}><header class="hero"><Dawn sun={1250} /><div class="wrap"><p>{exam?.name}</p><h1>{shortTitle(exam, c)}</h1></div></header>
     <div class="wrap band two"><div><h2>The paper</h2><div class="scroll"><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Off if wrong</th>{locked && <th>Minutes</th>}</tr></thead><tbody>{c.sections.map((s) => <tr key={s.id}><td>{s.name}{s.max_attempts ? ` (first ${s.max_attempts} answers count)` : ''}</td><td>{s.count}</td><td>{list(s.marks)}</td><td>{list(s.negative)}</td>{locked && <td>{s.duration_min ?? 'Shared'}</td>}</tr>)}</tbody></table></div>
-      <h2>Before you begin</h2><ul class="rules"><li>{c.duration_min} minutes. {locked ? 'Each section closes when its time ends, and the next one opens by itself.' : c.sections.length > 1 ? 'Move between sections as you like.' : 'Answer in any order.'}</li>{c.skip_option && <li>To skip a question, choose the last option, "{say(c.skip_option.text, 'en')}". It scores 0. A question with nothing chosen loses {num(c.skip_option.blank_negative)} marks.</li>}<li>The clock keeps running if you close this window. You can come back while time is left.</li><li>After you answer, you can tap "I am sure" or "I am guessing". It does not change your marks. Your result then shows what guessing cost or earned you.</li><li>Answers save by themselves, and the paper submits itself when time ends.</li><li>Keep your phone on silent and some rough paper beside you.</li></ul></div>
+      <h2>Before you begin</h2><ul class="rules"><li>{c.duration_min} minutes. {locked ? 'Each section closes when its time ends, and the next one opens by itself.' : c.sections.length > 1 ? 'Move between sections as you like.' : 'Answer in any order.'}</li>{c.skip_option && <li>To skip a question, choose the last option, "{say(c.skip_option.text, 'en')}". It scores 0. A question with nothing chosen loses {num(c.skip_option.blank_negative)} marks.</li>}<li><strong>You can take this paper once.</strong> After you submit, or when time ends, it cannot be taken again.</li><li>The clock keeps running if you close this window. You can come back while time is left.</li><li>After you answer, you can tap "I am sure" or "I am guessing". It does not change your marks. Your result then shows what guessing cost or earned you.</li><li>Answers save by themselves, and the paper submits itself when time ends.</li><li>Keep your phone on silent and some rough paper beside you.</li></ul></div>
       <div class="ready"><h2>{c.resume ? 'Your paper is running' : 'Ready?'}</h2><p>The paper fills your screen. Press Esc to leave full screen. Your result shows how often you left.</p>
         {!c.resume && <label class="check"><input id="ready" type="checkbox" checked={ok} onChange={(e) => setOk(e.currentTarget.checked)} /><span>I have read this and my time is free.</span></label>}
         {err && <p class="error" role="alert">{err}</p>}

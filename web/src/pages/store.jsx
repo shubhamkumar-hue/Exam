@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { api } from '#api';
-import { count, go, Link, rupees, shortTitle, useApp } from '../lib.jsx';
+import { count, Link, rupees, shortTitle, useApp, useSit } from '../lib.jsx';
 import { order, themeKey, themes, themeStyle } from '../themes.js';
 import { priceFor, BUNDLE_MIN, BUNDLE_OFF } from '../../../shared/engine.js';
 import { CutoffNote, GapBar } from './today.jsx';
@@ -11,9 +11,8 @@ const useCategories = () => {
   return order.map((k) => ({ key: k, ...themes[k], exams: exams.filter((e) => themeKey(e.category) === k) })).filter((c) => c.exams.length);
 };
 const total = (e) => e.sections.reduce((n, s) => n + s.questions, 0);
-const useSit = () => { const app = useApp(); return (m) => (app.me.user ? app.sit(m.id) : go('login', 'test', m.id)); };
 
-const nextFree = (app, id) => { const sets = app.mocks.filter((m) => m.exam_id === id && m.free); return sets.find((m) => !app.me.attempts.some((a) => a.mock_id === m.id && a.submitted)) || sets[0]; };
+const nextFree = (app, id) => { const sets = app.mocks.filter((m) => m.exam_id === id && m.free); return sets.find((m) => !app.me.attempts.some((a) => a.mock_id === m.id && a.submitted)); };
 
 export function Home() {
   const { exams } = useApp();
@@ -21,7 +20,7 @@ export function Home() {
   return <main class="home">
     <section class="hero"><Dawn><Student /></Dawn><div class="wrap"><div class="say">
       <h1 lang="hi-Latn">Subah 5 baje, <span>sabse aage.</span></h1>
-      <p>Know your gap to the cutoff. Spend 30 days closing it. {api.open ? 'Pick your exam, sign in and start a free set now.' : 'Start with a free set made only for you.'}</p>
+      <p>Know your gap to the cutoff. Spend 30 days closing it. Sign up, choose your exam, and take the Day 1 test free.</p>
       <Finder /></div></div></section>
 
     <section class="wrap band" id="exams"><h2>Choose your exam</h2>
@@ -37,7 +36,7 @@ export function Home() {
       <ol class="made">
         <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
         <li><strong>Past papers set the pattern</strong><p>We study which types of question came in each year. About 4 in 10 questions follow those types, with half of them from the latest paper. The numbers and facts are new, so you practise the method, not the answer.</p></li>
-        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. {api.open ? 'You can sit a set again any time.' : 'Your set stays saved, so you can sit it again.'}</p></li></ol></div>
+        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. Each paper is taken once, like the real exam, and its answers stay open to you.</p></li></ol></div>
       <Mix exams={exams} /></div></section>
   </main>;
 }
@@ -50,7 +49,7 @@ function Thirty() {
     <li><b>5:00 am</b><p>A free 15-minute live test every morning, with an all-India rank.</p></li>
     <li><b>Each day</b><p>Your mistakes come back after 1, 3 and 7 days until you get them right.</p></li>
     <li><b>Day 30</b><p>A second test of the same level shows what changed.</p></li></ol>
-    <div class="row"><Link class="btn" to={[app.me.user ? 'today' : 'login', ...(app.me.user ? [] : ['today'])]}>Find my gap</Link><Link class="btn ghost" to={['five']}>See the 5 AM test</Link></div></div>
+    <div class="row"><Link class="btn" to={[app.me.user ? 'today' : 'login']}>{app.me.user ? 'Find my gap' : 'Sign up and find my gap'}</Link><Link class="btn ghost" to={['five']}>See the 5 AM test</Link></div></div>
     <div><p class="eg">Example student, SSC CGL</p><h3>12 marks short. These 3 topics can give 14.</h3><GapBar gap={eg} /></div></div></section>;
 }
 
@@ -72,7 +71,7 @@ function Offers() {
   if (!paid.length) return null;
   const low = Math.min(...paid.map((m) => m.price));
   return <section class="offers" id="full"><div class="wrap band"><h2>Sit the full paper before the real one</h2>
-    <p class="lead">Same number of questions, same clock, same negative marking. From {rupees(low)}, paid once. Try a free set first, then decide.</p>
+    <p class="lead">Same number of questions, same clock, same negative marking. From {rupees(low)}. Take the free Day 1 test first, then decide.</p>
     {packs.length > 0 && <ul class="packs">{packs.map((c) => { const { full, amount } = priceFor(c.list.map((m) => m.price)), q = sum(c.list, (m) => m.questions); return <li key={c.key} style={themeStyle(c.key)}>
       <h3>{c.name} pack</h3><p>{count(c.list.length, 'full mock')}, {q} questions: {c.exams.map((e) => [e, c.list.filter((m) => m.exam_id === e.id).length]).filter((x) => x[1]).map(([e, n]) => (n > 1 ? `${e.name} × ${n}` : e.name)).join(', ')}</p>
       <div class="price"><b>{rupees(amount)}</b><s aria-label={`Bought one by one ${rupees(full)}`}>{rupees(full)}</s><em>You save {rupees(full - amount)}</em></div><small>{perQuestion(amount, q)}</small><AddButton mocks={c.list}>Add the pack</AddButton></li>; })}</ul>}
@@ -151,10 +150,10 @@ export function Exam({ id }) {
 function MockRow({ m }) {
   const app = useApp(), sit = useSit(), mine = app.owns(m), done = app.me.attempts.filter((a) => a.mock_id === m.id && a.submitted);
   const wait = app.me.checking?.some((o) => o.mocks.includes(m.id));
-  return <li><div><strong>{shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Last score {done[0].score} of {done[0].max}</span>}
+  return <li><div><strong>{shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Taken: {done[0].score} of {done[0].max}</span>}
     <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. A new paper for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
     <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}{!mine && <small>{perQuestion(m.price, m.questions)}</small>}</b>
-    <div class="row">{mine ? <><button class="btn" onClick={() => sit(m)}>{done.length ? 'Sit again' : 'Start'}</button><button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button></> : wait ? <span class="pill">Payment being checked</span> : <><AddButton mocks={[m]} />{app.payments && <button class="btn ghost" onClick={() => app.buy([m])}>Buy now</button>}</>}</div></li>;
+    <div class="row">{mine ? <>{done.length ? <Link class="btn ghost" to={['result', done[0].id]}>See result</Link> : <><button class="btn" onClick={() => sit(m)}>Start</button>{app.ready && <button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button>}</>}</> : wait ? <span class="pill">Payment being checked</span> : <><AddButton mocks={[m]} />{app.payments && <button class="btn ghost" onClick={() => app.buy([m])}>Buy now</button>}</>}</div></li>;
 }
 
 /** What a set is made of: past types by year, then our own. */

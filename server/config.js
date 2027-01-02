@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
+export const emails = (text) => String(text || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 export const config = {
   root,
   port: Number(env.PORT || 3000),
-  production: env.NODE_ENV === 'production',
+  production: env.NODE_ENV === 'production' || !!env.VERCEL,
   contentDir: path.resolve(env.CONTENT_DIR || path.join(root, 'content')),
   dbFile: env.DB_FILE || path.join(root, 'data', 'site.db'),
   siteUrl: (env.SITE_URL || '').replace(/\/$/, ''),
@@ -18,7 +19,9 @@ export const config = {
   // With a client ID, every student signs in with Google. Without one, by mobile number and password.
   googleClientId: (env.GOOGLE_CLIENT_ID || '').trim(),
   adminMobiles: (env.ADMIN_MOBILES || '').split(',').map((s) => s.trim()).filter(Boolean),
-  trustProxy: env.TRUST_PROXY === '1',
+  // The Google accounts that may see the Sales page.
+  adminEmails: emails(env.ADMIN_EMAILS),
+  trustProxy: env.TRUST_PROXY === '1' || !!env.VERCEL,
 };
 export const paymentProvider = () =>
   config.razorpay.keyId && config.razorpay.keySecret ? 'razorpay' : config.upi.id || fs.existsSync(config.upi.qrFile) ? 'upi' : null;

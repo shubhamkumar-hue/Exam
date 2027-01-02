@@ -26,6 +26,8 @@ export function Link({ to = [], children, ...rest }) {
 export const App = createContext(null);
 export const useApp = () => useContext(App);
 
+/** Opens a paper, or the step that has to come before it: account, then exam. */
+export const useSit = () => { const app = useApp(); return (m) => { if (app.ready) return app.sit(m.id); store.set('pb-exam', m.exam_id); go('login'); }; };
 export const rupees = (n) => (n === 0 ? 'Free' : `₹${Number(n).toLocaleString('en-IN')}`);
 export const num = (n) => Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 export const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), p = (x) => String(x).padStart(2, '0'); return `${h ? `${h}:` : ''}${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`; };

@@ -18,7 +18,8 @@
     "check-bank": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-bank.js",
     "check-capacity": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/check-capacity.js",
     "check-patterns": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server/check-patterns.js",
-    "find-repeats": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/find-repeats.js"
+    "find-repeats": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/find-repeats.js",
+    "publish-site": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publish.js"
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^6.0.0",

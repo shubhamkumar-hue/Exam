@@ -62,7 +62,8 @@ export function createApp({ db, content, config, provider }) {
   });
 
   const need = (req) => { if (!req.user) throw new Oops(401, 'Please log in first.'); return req.user; };
-  const needAdmin = (req) => { const u = need(req); if (!config.adminMobiles.includes(u.mobile)) throw new Oops(404, 'Not found.'); return u; };
+  const isAdmin = (u) => config.adminMobiles.includes(u.mobile) || !!(u.google && config.adminEmails?.includes(String(u.email).toLowerCase()));
+  const needAdmin = (req) => { const u = need(req); if (!isAdmin(u)) throw new Oops(404, 'Not found.'); return u; };
   const holds = (userId, mockId) => !!db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', userId, mockId);
   /** A paper by id. Free sets and full mocks are written once for each student, from questions that student has never had, and then kept. */
   function paperFor(userId, mockId, create = false) {
@@ -135,8 +136,6 @@ export function createApp({ db, content, config, provider }) {
     if (m?.sections.length) keepResult(m, mark(m, a.state.answers, a.state.times), a);
   }
 
-  const isAdmin = (u) => config.adminMobiles.includes(u.mobile);
-
   app.get('/api/catalogue', (req, res) => res.json({ ...catalogue(content), payments: provider, google: config.googleClientId || null }));
 
   app.get('/api/me', (req, res) => {
@@ -144,7 +143,7 @@ export function createApp({ db, content, config, provider }) {
     const u = req.user;
     closeExpired(u.id);
     res.json({
-      user: { name: u.name, mobile: cleanMobile(u.mobile), admin: isAdmin(u), hidden: !!db.get('SELECT hide FROM profiles WHERE user_id = ?', u.id)?.hide },
+      user: { name: u.name, email: u.email || null, mobile: cleanMobile(u.mobile), admin: isAdmin(u), hidden: !!db.get('SELECT hide FROM profiles WHERE user_id = ?', u.id)?.hide },
       owned: db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id),
       cart: db.all('SELECT mock_id FROM carts WHERE user_id = ? ORDER BY created, mock_id', u.id).map((r) => r.mock_id),
       schedules: Object.fromEntries(db.all('SELECT mock_id, at FROM schedules WHERE user_id = ?', u.id).map((r) => [r.mock_id, r.at])),
@@ -173,8 +172,13 @@ export function createApp({ db, content, config, provider }) {
   });
 
   app.put('/api/profile', (req, res) => {
-    const u = need(req), hide = req.body?.hidden ? 1 : 0;
-    db.run('INSERT INTO profiles (user_id, hide) VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET hide = excluded.hide', u.id, hide);
+    const u = need(req), { hidden, name } = req.body || {};
+    if (name !== undefined) {
+      const clean = String(name).replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (clean.length < 2) throw new Oops(400, 'Please enter your name.');
+      db.run('UPDATE users SET name = ? WHERE id = ?', clean, u.id);
+    }
+    if (hidden !== undefined) db.run('INSERT INTO profiles (user_id, hide) VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET hide = excluded.hide', u.id, hidden ? 1 : 0);
     boards.clear();
     res.json({ ok: true });
   });
@@ -188,7 +192,7 @@ export function createApp({ db, content, config, provider }) {
     for (const x of db.all('SELECT user_id, exam_id, submitted, pct, total, counts FROM results WHERE counts = 1 AND submitted > ?', Date.now() - BOARD.days * 86400000)) if (!ids.length || ids.includes(x.exam_id)) by.set(x.user_id, [...(by.get(x.user_id) || []), x]);
     const rows = [...by].map(([user, list]) => ({ user, ...points(list) })).filter((x) => x.points !== null).sort((a, b) => b.points - a.points || b.marks - a.marks || a.user - b.user);
     let rank = 0;
-    const list = rows.map((x) => { const u = db.get('SELECT u.name, u.mobile, p.hide FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?', x.user); return { ...x, u }; }).filter((x) => x.u && !x.u.hide && !isAdmin(x.u)).map(({ u, ...x }, i, all) => { rank = i && all[i - 1].points === x.points ? rank : i + 1; const [first, ...rest] = u.name.split(/\s+/); return { ...x, rank, name: rest.length ? `${first} ${rest.at(-1)[0].toUpperCase()}.` : first }; });
+    const list = rows.map((x) => { const u = db.get('SELECT u.name, u.mobile, p.hide, p.google, p.email FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?', x.user); return { ...x, u }; }).filter((x) => x.u && !x.u.hide && !isAdmin(x.u)).map(({ u, ...x }, i, all) => { rank = i && all[i - 1].points === x.points ? rank : i + 1; const [first, ...rest] = u.name.split(/\s+/); return { ...x, rank, name: rest.length ? `${first} ${rest.at(-1)[0].toUpperCase()}.` : first }; });
     if (boards.size > 200) boards.clear();
     boards.set(key, { list, until: Date.now() + 60000 });
     return list;
@@ -318,6 +322,7 @@ export function createApp({ db, content, config, provider }) {
     const u = need(req), mock = needMock(req.params.mock, u);
     if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
     const at = req.body?.at;
+    if (at !== null && sat(u.id, mock.id)) throw new Oops(409, 'You have already taken this paper.');
     if (at === null) db.run('DELETE FROM schedules WHERE user_id = ? AND mock_id = ?', u.id, mock.id);
     else {
       if (!Number.isInteger(at) || at < Date.now() - MIN || at > Date.now() + 366 * 86400000) throw new Oops(400, 'Pick a time in the next 12 months.');
@@ -331,7 +336,7 @@ export function createApp({ db, content, config, provider }) {
     if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
     const p = publicPaper(mock);
     const open = db.get('SELECT id FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NULL AND ends > ?', u.id, mock.id, Date.now());
-    res.json({ ...p, resume: !!open, sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) });
+    res.json({ ...p, resume: !!open, done: open ? null : sat(u.id, mock.id), sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) });
   });
 
   app.post('/api/attempts', (req, res) => {
@@ -341,13 +346,17 @@ export function createApp({ db, content, config, provider }) {
     let a = db.get('SELECT * FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NULL', u.id, mock.id);
     if (a && a.ends <= now) { finish(parse(a), mock, a.ends); a = null; }
     if (!a) {
-      const first = db.get('SELECT 1 ok FROM attempts WHERE user_id = ? AND mock_id = ?', u.id, mock.id) ? 0 : 1;
+      if (sat(u.id, mock.id)) throw new Oops(409, 'You have already taken this paper. Each paper can be taken once. Your result and the answers are in My mocks.');
+      const first = 1;
       a = { id: id(), started: now, ends: now + attemptLength(mock), state: '{}', first };
       db.run('INSERT INTO attempts (id, user_id, mock_id, started, ends, first) VALUES (?,?,?,?,?,?)', a.id, u.id, mock.id, a.started, a.ends, first);
       db.run('DELETE FROM schedules WHERE user_id = ? AND mock_id = ?', u.id, mock.id);
     }
     res.json({ id: a.id, started: a.started, ends: a.ends, now: Date.now(), state: cleanState(mock, JSON.parse(a.state)), windows: sectionWindows(mock), paper: publicPaper(mock) });
   });
+
+  /** Every paper is sat once. The result and the worked answers stay open. */
+  const sat = (userId, mockId) => db.get('SELECT id FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NOT NULL ORDER BY submitted LIMIT 1', userId, mockId)?.id || null;
 
   const myAttempt = (req) => {
     const u = need(req);
