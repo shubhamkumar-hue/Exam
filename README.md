@@ -66,7 +66,7 @@ The shared rules are in `shared/coach.js`, the server side in `server/coach.js`,
 - **Mistakes** come back after 1, 3 and 7 days. Rules give new numbers. A written fact comes back as the same question with its options moved.
 - **30 days:** `/proof` shows the average change only after 30 students have finished both tests, whatever it is. Do not promise marks or selection anywhere on the site.
 
-On the GitHub page the plan runs in the student's browser, from `docs/plan/<exam>.json`. `npm run build:demo` writes these packs: 30 mornings of the 5 AM test for each exam (they start again after that), the day 1 and day 30 tests, topic practice and new versions for returning mistakes. Anyone can read these files, so they use only the public part of the bank and nothing from a paid mock. There is no all-India rank there, because that needs the server.
+On the fallback page in `docs` the plan runs in the student's browser, from `docs/plan/<exam>.json`. `npm run build:demo` writes these packs: 30 mornings of the 5 AM test for each exam (they start again after that), the day 1 and day 30 tests, topic practice and new versions for returning mistakes. Anyone can read these files, so they use only the public part of the bank and nothing from a paid mock. There is no all-India rank there, because that needs the server.
 
 ## Question bank and sharing
 
@@ -90,6 +90,7 @@ Questions live in `CONTENT_DIR/own/*.mjs`, outside git. An exam with `"full_mock
 - `shared/engine.js`: section timing, marking and content checks. Used by the server and the preview.
 - `server/`: accounts, orders, attempts, results. Answers never leave the server before a paper is submitted.
 - `web/src/`: the pages. `themes.js` holds each exam category's colour tag.
+- On GitHub Pages, `docs/` only forwards visitors to the real site (`site` in `web/src/brand.js`), to the same page. Vercel serves it as the fallback when the database is not set up.
 - `npm run build:demo` makes the open site in `docs/` for GitHub Pages: sign-in is a name kept in the browser, no payments. It holds the exam list and three free sets for every exam, and the names and prices of the paid mocks, never their questions. Set `VITE_SITE_URL` to the address of the real site and sign-in and its cart move there.
 - `npm run build:preview` makes a version that runs in one browser with no server. It needs a `content.json` beside it, and it does contain the answers, so never use it as the live site.
 

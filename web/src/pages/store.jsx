@@ -49,7 +49,7 @@ function Thirty() {
     <li><b>5:00 am</b><p>A free 15-minute live test every morning, with an all-India rank.</p></li>
     <li><b>Each day</b><p>Your mistakes come back after 1, 3 and 7 days until you get them right.</p></li>
     <li><b>Day 30</b><p>A second test of the same level shows what changed.</p></li></ol>
-    <div class="row"><Link class="btn" to={[app.me.user ? 'today' : 'login']}>{app.me.user ? 'Find my gap' : 'Sign up and find my gap'}</Link><Link class="btn ghost" to={['five']}>See the 5 AM test</Link></div></div>
+    <div class="row"><Link class="btn" to={[app.me.user ? 'today' : 'signup']}>{app.me.user ? 'Find my gap' : 'Sign up and find my gap'}</Link><Link class="btn ghost" to={['five']}>See the 5 AM test</Link></div></div>
     <div><p class="eg">Example student, SSC CGL</p><h3>12 marks short. These 3 topics can give 14.</h3><GapBar gap={eg} /></div></div></section>;
 }
 

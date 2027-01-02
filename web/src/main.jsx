@@ -62,7 +62,7 @@ function Site() {
       themeFor: (mockId) => themeOf(exam(mock(mockId)?.exam_id)?.category),
       owns: (m) => m.free || me.owned.includes(m.id),
       // Account and exam come first. What they wanted to buy waits in the cart.
-      buy(mocks) { if (ready) return setShop({ step: 'pay', mocks }); setCart(unique([...me.cart, ...mocks.map((m) => m.id)])); go('login', 'cart'); },
+      buy(mocks) { if (ready) return setShop({ step: 'pay', mocks }); setCart(unique([...me.cart, ...mocks.map((m) => m.id)])); go('signup', 'cart'); },
       ready, sat: (id) => me.attempts.find((a) => a.mock_id === id && a.submitted),
       plan: (m) => setShop({ step: 'plan', mocks: [m] }),
       sit(mockId) {
@@ -84,7 +84,7 @@ function Site() {
     {!bare && <Header route={route} />}
     <State s={{ ...cat, retry: load }}>{() =>
       first || page === 'start' ? <Start /> : !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
-      page === 'login' ? <Login back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={!api.plan ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> :
+      page === 'login' || page === 'signup' ? <Login key={page} isNew={page === 'signup'} back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={!api.plan ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
       page === 'admin' && me.user?.admin ? <Admin /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
     </State>
@@ -92,4 +92,4 @@ function Site() {
     {shop && <Shop {...shop} set={setShop} />}
   </App.Provider>;
 }
-render(<Site />, document.getElementById('app'));
+if (!api.moved) render(<Site />, document.getElementById('app'));

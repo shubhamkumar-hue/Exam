@@ -21,7 +21,7 @@ export function Test({ mockId }) {
   const app = useApp();
   const [run, setRun] = useState(null), [err, setErr] = useState('');
   const cover = useLoad(() => (app.me.user ? api.cover(mockId) : Promise.reject(new Error('Please log in first.'))), [mockId, !!app.me.user]);
-  if (!app.me.user) return <main class="wrap pad narrow"><h1>Sign in to open this paper</h1><p>Your answers and result are saved in your account.</p><button class="btn" onClick={() => go('login', 'test', mockId)}>Sign up or sign in</button></main>;
+  if (!app.me.user) return <main class="wrap pad narrow"><h1>Sign in to open this paper</h1><p>Your answers and result are saved in your account.</p><div class="row"><button class="btn" onClick={() => go('login', 'test', mockId)}>Sign in</button><button class="btn ghost" onClick={() => go('signup', 'test', mockId)}>Sign up</button></div></main>;
   if (run) return <Paper run={run} mockId={mockId} />;
   return <State s={cover}>{(c) => c.done ? <Taken c={c} app={app} /> : <Cover c={c} err={err} back={() => { if (window.opener) window.close(); go('exam', c.exam_id); }} start={async () => {
     setErr('');

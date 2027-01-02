@@ -46,21 +46,34 @@ export function Header({ route }) {
     <Link class="logo" to={[]}><Mark /><span>{brand.name}</span></Link>
     <nav aria-label="Main">
       {me.user && <Link to={['today']} aria-current={on('today')}>Today</Link>}
-      <Link to={['exams']} aria-current={on('exams')}>Exams</Link>
+      <Link class={me.user ? '' : 'nav-exams'} to={['exams']} aria-current={on('exams')}>Exams</Link>
       <Link class="nav-board" to={['five']} aria-current={on('five')}>5 AM test</Link>
       <Link class="nav-board" to={['leaders']} aria-current={on('leaders')}>Leaderboard</Link>
-      {me.user && <><Link to={['my']} aria-current={on('my')}>My mocks</Link></>}
+      {me.user && <Link class="nav-my" to={['my']} aria-current={on('my')}>My mocks</Link>}
       {me.user?.admin && <Link to={['admin']} aria-current={on('admin')}>Sales</Link>}
       <Link class="cart-link" to={['cart']} aria-current={on('cart')} aria-label={`Cart, ${cart.length} ${cart.length === 1 ? 'mock' : 'mocks'}`}><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M3 4h2.4l2.3 11h10.2l2.1-8H6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><circle cx="9" cy="19.5" r="1.6" fill="currentColor" /><circle cx="16.5" cy="19.5" r="1.6" fill="currentColor" /></svg>{cart.length > 0 && <b>{cart.length}</b>}</Link>
-      {!me.user && <Link class="btn small" to={['login']}>Sign up</Link>}
+      {me.user ? <Account key={route.join('/')} /> : <><Link to={['login']} aria-current={on('login')}>Sign in</Link><Link class="btn small" to={['signup']}>Sign up</Link></>}
     </nav></div></header>;
+}
+
+/** Who is signed in, and the way out. */
+function Account() {
+  const { me, signOut } = useApp(), box = useRef();
+  useEffect(() => {
+    const shut = (e) => { if (box.current?.open && (e.type === 'keydown' ? e.key === 'Escape' : !box.current.contains(e.target))) { box.current.open = false; if (e.type === 'keydown') box.current.firstChild.focus(); } };
+    addEventListener('click', shut); addEventListener('keydown', shut);
+    return () => { removeEventListener('click', shut); removeEventListener('keydown', shut); };
+  }, []);
+  return <details class="who" ref={box}><summary aria-label="Your account">{(me.user.name || '?').trim().charAt(0).toUpperCase()}</summary><div>
+    <p><strong>{me.user.name}</strong>{me.user.email && <span>{me.user.email}</span>}</p>
+    <Link to={['my']}>My mocks</Link><Link to={['mistakes']}>Mistakes</Link><Link to={['leaders']}>Leaderboard</Link><button type="button" onClick={signOut}>Log out</button></div></details>;
 }
 
 export function Footer() {
   const { signOut, me } = useApp();
   return <footer><div class="wrap">
     <div><strong class="logo-text">{brand.name}</strong><p>{brand.line}.</p></div>
-    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['five']}>5 AM test</Link><Link to={['leaders']}>Leaderboard</Link>{me.user && <Link to={['mistakes']}>Mistakes</Link>}<Link to={['proof']}>Does it work?</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user && <button class="link" onClick={signOut}>Log out</button>}</nav>
+    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['five']}>5 AM test</Link><Link to={['leaders']}>Leaderboard</Link>{me.user && <Link to={['mistakes']}>Mistakes</Link>}<Link to={['proof']}>Does it work?</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user ? <button class="link" onClick={signOut}>Log out</button> : <><Link to={['login']}>Sign in</Link><Link to={['signup']}>Sign up</Link></>}</nav>
     <p class="fine">Independent practice papers. Not connected with IBPS, SBI, SSC, the Railways, the Armed Forces, any Public Service Commission, the Consortium of NLUs or the IIMs.{api.open ? ' Your answers and results stay in this browser.' : api.preview && ' This is a preview: no money is taken, and what you do stays in this browser.'}</p>
   </div></footer>;
 }

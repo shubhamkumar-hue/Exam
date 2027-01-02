@@ -10,12 +10,12 @@ import { Progress } from './leaders.jsx';
 import { Steps } from './start.jsx';
 import { Solution } from './result.jsx';
 
-export function AccountForm({ done, admin }) {
+export function AccountForm({ done, admin, isNew = true }) {
   const app = useApp();
-  const [mode, setMode] = useState(admin ? 'old' : 'new'), [f, setF] = useState({ name: '', email: '', mobile: '', password: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState(admin || !isNew ? 'old' : 'new'), [f, setF] = useState({ name: '', email: '', mobile: '', password: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const bind = (k) => ({ id: `acc-${k}`, value: f[k], onInput: (e) => setF({ ...f, [k]: e.currentTarget.value }) });
-  if (app.google && !admin) return <div class="form"><GoogleButton clientId={app.google} done={async () => { await app.refresh(); done(); }} />
-    <p class="muted">{api.open ? 'We only read your name, and it stays on this device.' : 'Google gives us your name and email, nothing else. The leaderboard shows your first name and an initial, and you can hide yourself any time.'}</p></div>;
+  if (app.google && !admin) return <div class="form"><GoogleButton clientId={app.google} isNew={isNew} done={async () => { await app.refresh(); done(); }} />
+    <p class="muted">{api.open ? 'We only read your name, and it stays on this device.' : 'No password to remember. Google gives us your name and email, nothing else. The leaderboard shows your first name and an initial, and you can hide yourself any time.'}</p></div>;
   // The open site has nowhere to keep an account, so it never asks for a number or password. The email keeps two students on one device apart.
   if (api.open) return <form class="form" onSubmit={async (e) => {
     e.preventDefault(); setErr('');
@@ -42,14 +42,14 @@ export function AccountForm({ done, admin }) {
   </form>;
 }
 
-export function Login({ back }) {
+export function Login({ back, isNew }) {
   const app = useApp(), admin = back[0] === 'admin' && !!app.google;
   const paper = back[0] === 'test', to = back.length && !admin ? back : ['today'];
   // Someone already signed in has nothing to do here.
   useEffect(() => { if (app.me.user && !admin) go(...to); }, [!!app.me.user]);
   useEffect(() => { if (api.site) location.href = [api.site, 'login', ...back.map(encodeURIComponent)].join('/'); }, []);
   if (api.site) return <main class="wrap pad"><p class="muted" role="status">Opening sign-in</p></main>;
-  return <main class="enter"><section><h1>{admin ? 'Admin' : 'Sign up to begin'}</h1><p>{admin ? 'For the owner of the site, with mobile number and password.' : app.google ? 'New here or coming back, use your Google account. Your papers, payments and results stay with your email.' : api.open ? 'New here or coming back, use the same email each time.' : 'Your papers, payments and results stay with your account.'}</p><AccountForm key={String(admin)} admin={admin} done={() => go(...to)} />{!admin && <Steps at={1} />}</section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
+  return <main class="enter"><section><h1>{admin ? 'Admin' : isNew ? 'Sign up to begin' : 'Welcome back'}</h1><p>{admin ? 'For the owner of the site, with mobile number and password.' : app.google ? (isNew ? 'Use your Google account. Your papers, payments and results stay with that email.' : 'Sign in with the same Gmail you signed up with. Your papers, payments and results are there, on any device.') : api.open ? 'Use the same email each time.' : 'Your papers, payments and results stay with your account.'}</p><AccountForm key={String(admin)} admin={admin} isNew={isNew} done={() => go(...to)} />{!admin && <p>{isNew ? 'Already have an account? ' : 'New here? '}<Link to={[isNew ? 'login' : 'signup', ...back]}>{isNew ? 'Sign in' : 'Sign up'}</Link></p>}{!admin && isNew && <Steps at={1} />}</section><div class="hero" aria-hidden="true"><Dawn sun={800}><Student /></Dawn></div></main>;
 }
 
 function away(ms) {
@@ -60,7 +60,7 @@ function away(ms) {
 export function My() {
   const app = useApp(); useTick(20000);
   const { me } = app;
-  if (!me.user) return <main class="wrap pad narrow"><h1>My mocks</h1><p>Log in to see your papers, slots and results.</p><Link class="btn" to={['login', 'my']}>Log in</Link></main>;
+  if (!me.user) return <main class="wrap pad narrow"><h1>My mocks</h1><p>Sign in to see your papers, slots and results.</p><Link class="btn" to={['login', 'my']}>Sign in</Link></main>;
   const now = Date.now();
   const tried = new Set(me.attempts.map((a) => a.mock_id));
   const list = app.mocks.filter((m) => !app.sat(m.id) && (me.owned.includes(m.id) || me.schedules[m.id] || tried.has(m.id)));
@@ -87,7 +87,7 @@ export function Mistakes({ top }) {
   const app = useApp();
   const s = useLoad(() => (app.me.user ? api.mistakes() : Promise.resolve({ items: [] })), [!!app.me.user]);
   const [topic, setTopic] = useState(''), [lang, setLang] = useState('en'), [shown, setShown] = useState(10);
-  if (!app.me.user) return <main class="wrap pad narrow"><h1>Mistakes</h1><p>Log in to practise the questions you got wrong.</p><Link class="btn" to={['login', 'mistakes']}>Log in</Link></main>;
+  if (!app.me.user) return <main class="wrap pad narrow"><h1>Mistakes</h1><p>Sign in to practise the questions you got wrong.</p><Link class="btn" to={['login', 'mistakes']}>Sign in</Link></main>;
   return <State s={s}>{({ items }) => {
     const topics = Object.entries(items.reduce((o, i) => ({ ...o, [i.question.topic]: (o[i.question.topic] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
     const list = items.filter((i) => !topic || i.question.topic === topic);

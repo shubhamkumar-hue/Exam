@@ -3,6 +3,7 @@ import { allQuestions, attemptLength, buildResult, checkMock, cleanState, mark, 
 import { gapTo, guessReport, special } from '../../../shared/coach.js';
 import { feedback, streak, summary } from '../../../shared/progress.js';
 import { browserPlan } from './plan.js';
+import { brand } from '../brand.js';
 
 const open = import.meta.env.MODE === 'demo';
 const KEY = open ? 'paanch-baje-open-1' : 'paanch-baje-preview-1';
@@ -31,6 +32,13 @@ function leave() {
   for (const k of Object.keys(mem)) delete mem[k];
   Object.assign(mem, fresh(), { reviews: null, journeys: {}, drills: [] }); keep();
 }
+/** The GitHub address only passes people on to the real site, to the same page. */
+const moved = open && /\.github\.io$/.test(location.hostname);
+if (moved) {
+  const to = location.hash.slice(1).split('--').filter((x) => x && x !== 'home');
+  // Results and half-done papers were kept in this browser only, so their addresses mean nothing there.
+  location.replace(`${brand.site}/${to[0] === 'result' ? '' : to.join('/')}${to[0] === 'cart' && mem.cart?.length ? `?add=${mem.cart.join(',')}` : ''}`);
+}
 const signedIn = () => (open ? (mem.user?.email ? mem.user : null) : mem.user);
 let content;
 async function load() {
@@ -52,6 +60,7 @@ const plan = open ? browserPlan({ mem, keep, find, rows, exam: async (id) => (aw
 
 export const api = {
   preview: true,
+  moved,
   plan: open,
   ...(plan && { daily: plan.daily, journey: plan.journey, drill: plan.drill, reviews: plan.reviews, review: plan.review, async proof() { return { finished: 0, started: 0, needed: 30 }; } }),
   // The open site has free sets only. Sign-in is a name kept in the student's own browser, until the real site has an address.

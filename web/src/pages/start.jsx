@@ -31,7 +31,7 @@ function Choose() {
       store.del('pb-exam'); go('start'); await app.refresh();
     } catch (x) { setErr(x.message); }
   };
-  return <><div><h1>Which exam are you preparing for?</h1>{user.email && <p>Signed up as {user.email}</p>}</div>
+  return <><div><h1>Which exam are you preparing for?</h1>{user.email && <p>Signed in as {user.email}. Used a different Gmail here before? <Busy class="link" run={async () => { await api.logout(); go('login'); await app.refresh(); }}>Switch account</Busy></p>}</div>
     <form class="form" onSubmit={(ev) => { ev.preventDefault(); save(); }}>
       <label>Your name<input id="s-name" autocomplete="name" required minLength="2" maxLength="60" value={name} onInput={(x) => setName(x.currentTarget.value)} /></label>
       <label>Your exam<select id="s-exam" required value={exam} onChange={(x) => { setExam(x.currentTarget.value); setCategory(''); setMarks(''); }}><option value="" disabled>Choose one</option>{app.exams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
