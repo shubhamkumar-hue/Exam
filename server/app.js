@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import { catalogue } from './content.js';
 import { buildFull, buildSet, FREE_SETS } from './questions/index.js';
 import { checkPassword, cleanMobile, hashPassword, limiter, sessions } from './auth.js';
+import { adminRoutes, siteSettings } from './admin.js';
 import { coach } from './coach.js';
 import { googleUser } from './google.js';
 import { dailyTimes, guessReport, special } from '../shared/coach.js';
@@ -26,6 +27,7 @@ export function createApp({ db, content, config, provider }) {
   if (config.trustProxy) app.set('trust proxy', 1);
   const auth = sessions(db, { secure: config.production });
   const loginTries = limiter(10, 15 * MIN), ipTries = limiter(100, 15 * MIN), reportTries = limiter(30, 60 * MIN), utrTries = limiter(10, 60 * MIN);
+  const settings = siteSettings(db, content);
   const id = () => crypto.randomBytes(12).toString('base64url');
 
   app.use((req, res, next) => {
@@ -89,7 +91,7 @@ export function createApp({ db, content, config, provider }) {
   function settle(order, payment) {
     db.tx(() => {
       const now = Date.now();
-      if (!db.run("UPDATE orders SET status = 'paid', payment = ?, paid = ? WHERE id = ? AND status <> 'paid'", payment, now, order.id).changes) return;
+      if (!db.run("UPDATE orders SET status = 'paid', payment = ?, paid = ? WHERE id = ? AND status NOT IN ('paid', 'refunded')", payment, now, order.id).changes) return;
       for (const m of JSON.parse(order.mocks)) {
         db.run('INSERT OR IGNORE INTO entitlements VALUES (?,?,?,?)', order.user_id, m, order.id, now);
         db.run('DELETE FROM carts WHERE user_id = ? AND mock_id = ?', order.user_id, m);
@@ -136,12 +138,17 @@ export function createApp({ db, content, config, provider }) {
     if (m?.sections.length) keepResult(m, mark(m, a.state.answers, a.state.times), a);
   }
 
-  app.get('/api/catalogue', (req, res) => res.json({ ...catalogue(content), payments: provider, google: config.googleClientId || null }));
+  app.get('/api/catalogue', (req, res) => {
+    const set = settings.all(), c = catalogue(content), price = Object.fromEntries(c.exams.map((e) => [e.id, settings.price(e.id, set)]));
+    res.json({ exams: c.exams.map((e) => ({ ...e, price_inr: price[e.id] })), mocks: c.mocks.map((m) => (m.free ? m : { ...m, price: price[m.exam_id] })), payments: set.paused ? null : provider, paused: !!set.paused, google: config.googleClientId || null, support: set.support || null, notice: set.notice || null });
+  });
 
   app.get('/api/me', (req, res) => {
     if (!req.user) return res.json({ user: null });
     const u = req.user;
     closeExpired(u.id);
+    // The last visit, for the Admin page. Once in ten minutes is enough.
+    db.run('INSERT INTO seen VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET at = excluded.at WHERE at < excluded.at - 600000', u.id, Date.now());
     res.json({
       user: { name: u.name, email: u.email || null, mobile: cleanMobile(u.mobile), admin: isAdmin(u), hidden: !!db.get('SELECT hide FROM profiles WHERE user_id = ?', u.id)?.hide },
       owned: db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id),
@@ -261,14 +268,15 @@ export function createApp({ db, content, config, provider }) {
 
   app.post('/api/orders', async (req, res) => {
     const u = need(req);
-    if (!provider) throw new Oops(503, 'Payments are not open yet.');
+    const set = settings.all();
+    if (!provider || set.paused) throw new Oops(503, set.paused ? 'Payments are closed for a short time. Please try again later.' : 'Payments are not open yet.');
     const ids = [...new Set(Array.isArray(req.body?.mocks) ? req.body.mocks.map(String) : [])].slice(0, 100);
     const wanted = ids.map((m) => needMock(m, u)).filter((m) => !owns(u, m));
     if (!wanted.length) throw new Oops(409, 'You already own this.');
     const checking = new Set(db.all("SELECT mocks FROM orders WHERE user_id = ? AND status = 'review'", u.id).flatMap((o) => JSON.parse(o.mocks)));
     const mocks = wanted.filter((m) => !checking.has(m.id));
     if (!mocks.length) throw new Oops(409, 'We are already checking your payment for this. Please do not pay again.');
-    const prices = mocks.map((m) => content.exam(m.exam_id)?.price_inr);
+    const prices = mocks.map((m) => settings.price(m.exam_id, set));
     if (prices.some((p) => !(p > 0))) throw new Oops(409, 'This mock has no price yet.');
     const amount = priceFor(prices).amount * 100, orderId = id();
     let providerOrder = null;
@@ -423,43 +431,7 @@ export function createApp({ db, content, config, provider }) {
     res.json({ ok: true });
   });
 
-  app.get('/api/admin', (req, res) => {
-    needAdmin(req);
-    const paid = db.all("SELECT mocks, amount, paid FROM orders WHERE status = 'paid' AND provider = ?", provider ?? 'razorpay');
-    const byExam = {};
-    for (const o of paid) {
-      const list = JSON.parse(o.mocks);
-      const full = list.map((m) => content.exam(content.mock(m)?.exam_id)?.price_inr || 1), sum = full.reduce((a, b) => a + b, 0);
-      list.forEach((m, i) => {
-        const e = content.mock(m)?.exam_id || 'removed';
-        byExam[e] ??= { sold: 0, amount: 0 };
-        byExam[e].sold++; byExam[e].amount += (o.amount * full[i]) / sum;
-      });
-    }
-    const since = (ms) => paid.filter((o) => o.paid > Date.now() - ms).reduce((n, o) => n + o.amount, 0) / 100;
-    res.json({
-      provider, students: db.get('SELECT COUNT(*) n FROM users').n, orders: paid.length,
-      revenue: { all: paid.reduce((n, o) => n + o.amount, 0) / 100, week: since(7 * 86400000), day: since(86400000) },
-      attempts: db.get('SELECT COUNT(*) n FROM attempts WHERE submitted IS NOT NULL').n,
-      exams: Object.entries(byExam).map(([exam, v]) => ({ exam, sold: v.sold, amount: Math.round(v.amount) / 100 })).sort((a, b) => b.amount - a.amount),
-      checking: db.all("SELECT o.id, o.mocks, o.amount, o.payment utr, o.created, u.name, COALESCE(p.email, u.mobile) mobile FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN profiles p ON p.user_id = u.id WHERE o.provider = 'upi' AND o.status = 'review' ORDER BY o.created LIMIT 200").map((o) => ({ ...o, mocks: JSON.parse(o.mocks) })),
-      reports: db.all('SELECT id, user_id, mock_id, question_id, reason, created FROM reports WHERE closed IS NULL ORDER BY created DESC LIMIT 100').map(({ user_id, ...x }) => {
-        const m = paperFor(user_id, x.mock_id), q = m && allQuestions(m).find((y) => y.id === x.question_id);
-        return { ...x, text: q?.text.en || q?.text.hi || null, answer: q ? q.options[q.answer]?.en ?? q.answer : null };
-      }),
-      problems: content.problems(),
-    });
-  });
-  app.post('/api/admin/orders/:id/:what', (req, res) => {
-    needAdmin(req);
-    const o = db.get("SELECT * FROM orders WHERE id = ? AND provider = 'upi' AND status = 'review'", req.params.id);
-    if (!o) throw new Oops(404, 'This payment is not waiting any more.');
-    if (req.params.what === 'approve') settle(o, o.payment);
-    else if (req.params.what === 'reject') db.run("UPDATE orders SET status = 'rejected' WHERE id = ?", o.id);
-    else throw new Oops(404, 'Not found.');
-    res.json({ ok: true });
-  });
-  app.post('/api/admin/reports/:id/close', (req, res) => { needAdmin(req); db.run('UPDATE reports SET closed = ? WHERE id = ?', Date.now(), Number(req.params.id)); res.json({ ok: true }); });
+  adminRoutes(app, { db, content, provider, Oops, needAdmin, isAdmin, settle, paperFor, closeExpired, settings });
   app.post('/api/admin/reset-password', async (req, res) => {
     needAdmin(req);
     const u = db.get('SELECT id FROM users WHERE mobile = ?', cleanMobile(req.body?.mobile) || '');

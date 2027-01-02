@@ -335,7 +335,7 @@ test('a paper belongs to the email that paid for it, on every device, and is tak
   const o = (await phone('POST', '/api/orders', { mocks: ['paid-01'] })).body;
   await phone('POST', `/api/orders/${o.id}/utr`, { utr: '412345678902' });
   assert.equal((await friend('GET', '/api/admin')).status, 404);
-  const seen = (await owner('GET', '/api/admin')).body.checking[0]; assert.equal(seen.mobile, 'asha@example.com'); assert.equal(seen.name, 'Asha K');
+  const seen = (await owner('GET', '/api/admin')).body.checking[0]; assert.equal(seen.contact, 'asha@example.com'); assert.equal(seen.name, 'Asha K');
   await owner('POST', `/api/admin/orders/${o.id}/approve`);
   await login(laptop, '1', 'asha@example.com');
   const me = (await laptop('GET', '/api/me')).body; assert.deepEqual(me.owned, ['paid-01']); assert.equal(me.user.email, 'asha@example.com');
@@ -349,4 +349,36 @@ test('a paper belongs to the email that paid for it, on every device, and is tak
   assert.equal((await phone('PUT', '/api/schedules/paid-01', { at: Date.now() + 3600000 })).status, 409);
   assert.equal((await phone('POST', '/api/orders', { mocks: ['paid-01'] })).status, 409, 'nobody pays for it twice');
   assert.equal((await phone('GET', `/api/attempts/${a.id}/result`)).status, 200);
+});
+
+test('the owner sees every student, gives a mock, refunds and changes prices', async (t) => {
+  const s = await site('upi'); t.after(s.close);
+  const c = s.client(), other = s.client(), admin = s.client(); await join(c); await join(other, '9876543211'); await joinAdmin(s, admin);
+  for (const [m, u] of [['GET', '/students'], ['GET', '/students/1'], ['POST', '/students/1/mocks'], ['DELETE', '/students/1/mocks/paid-01'], ['GET', '/payments'], ['POST', '/orders/x/refund'], ['GET', '/settings'], ['PUT', '/settings']]) assert.equal((await c(m, `/api/admin${u}`, m === 'GET' ? undefined : {})).status, 404, `${m} ${u} is for the owner only`);
+  await c('GET', '/api/me');
+  const buy = async (x, utr) => { const o = (await x('POST', '/api/orders', { mocks: ['paid-01'] })).body; assert.equal((await x('POST', `/api/orders/${o.id}/utr`, { utr })).status, 200); return o; };
+  const o = await buy(c, '512345678901'), act = (id, what) => admin('POST', `/api/admin/orders/${id}/${what}`);
+  assert.equal((await act(o.id, 'refund')).status, 409, 'nothing to refund yet');
+  assert.equal((await act(o.id, 'reject')).status, 200); assert.equal((await act(o.id, 'approve')).status, 200, 'a rejected payment can still be approved');
+  let list = (await admin('GET', '/api/admin/students?q=9876543210')).body; assert.equal(list.total, 1);
+  const me = list.rows[0]; assert.equal(me.paid, 20); assert.equal(me.mocks, 1); assert.ok(me.seen);
+  assert.equal((await admin('GET', '/api/admin/students?show=paid')).body.total, 1); assert.equal((await admin('GET', '/api/admin/students?q=%25')).body.total, 0, 'a percent sign is only a letter');
+  assert.equal((await admin('GET', '/api/admin/payments?q=5123&status=paid')).body.amount, 20);
+  const a = (await c('POST', '/api/attempts', { mock: 'paid-01' })).body; assert.equal((await admin('GET', `/api/admin/students/${me.id}`)).body.owned[0].state, 'running');
+  await c('POST', `/api/attempts/${a.id}/submit`, { answers: {} });
+  const one = (await admin('GET', `/api/admin/students/${me.id}`)).body; assert.equal(one.owned[0].state, 'done'); assert.equal(one.attempts.length, 1); assert.ok(one.attempts[0].total > 0);
+  assert.equal((await admin('DELETE', `/api/admin/students/${me.id}/mocks/paid-01`)).status, 409, 'a bought mock is not taken back');
+  assert.equal((await act(o.id, 'refund')).status, 200); assert.equal((await act(o.id, 'refund')).status, 409); assert.equal((await act(o.id, 'approve')).status, 409);
+  assert.deepEqual((await c('GET', '/api/me')).body.owned, []); assert.equal((await admin('GET', '/api/admin')).body.revenue.all, 0); assert.equal((await c('GET', `/api/attempts/${a.id}/result`)).status, 200, 'the result stays');
+  const two = (await admin('GET', '/api/admin/students?q=9876543211')).body.rows[0].id, gift = (m) => admin('POST', `/api/admin/students/${two}/mocks`, { mock: m });
+  assert.equal((await gift('nope')).status, 400); assert.equal((await gift('paid-01')).status, 200); assert.equal((await gift('paid-01')).status, 409); assert.deepEqual((await other('GET', '/api/me')).body.owned, ['paid-01']);
+  assert.equal((await admin('DELETE', `/api/admin/students/${two}/mocks/paid-01`)).status, 200); assert.deepEqual((await other('GET', '/api/me')).body.owned, []);
+  const exam = (await admin('GET', '/api/admin/settings')).body.prices[0].exam, set = (b) => admin('PUT', '/api/admin/settings', b);
+  for (const bad of [0, 1.5, '20', 10000, null]) assert.equal((await set({ prices: { [exam]: bad } })).status, 400);
+  assert.equal((await set({ support: 'not an email' })).status, 400);
+  assert.equal((await set({ prices: { [exam]: 35 }, support: 'help@example.com', notice: ' New  mock ' })).status, 200);
+  const cat = (await c('GET', '/api/catalogue')).body; assert.equal(cat.mocks.find((m) => m.id === 'paid-01').price, 35); assert.equal(cat.support, 'help@example.com'); assert.equal(cat.notice, 'New mock');
+  assert.equal((await other('POST', '/api/orders', { mocks: ['paid-01'] })).body.amount, 3500);
+  await set({ paused: true }); assert.equal((await other('POST', '/api/orders', { mocks: ['paid-01'] })).status, 503); assert.equal((await c('GET', '/api/catalogue')).body.payments, null);
+  await set({ paused: false, prices: { [exam]: 20 } }); assert.equal((await other('POST', '/api/orders', { mocks: ['paid-01'] })).body.amount, 2000);
 });

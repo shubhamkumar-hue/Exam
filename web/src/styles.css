@@ -200,3 +200,11 @@ body > #app > footer { background: #122b3d; color: #dbe8ea; } footer .wrap { dis
 .who p { padding: 8px 12px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); } .who p span { display: block; color: var(--muted); font-size: .94rem; overflow-wrap: anywhere; }
 .top .who a, .who button { display: block; padding: 11px 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 560; text-align: left; cursor: pointer; } .who a:hover, .who button:hover { background: #eef3f5; }
 @media (max-width: 480px) { .nav-exams, .nav-my { display: none; } }
+
+.notice { background: #ffe9b8; color: #3d2410; text-align: center; padding: 10px 20px; font-weight: 560; overflow-wrap: anywhere; }
+.tabs { display: flex; gap: 6px 24px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 28px; } .tabs a { flex: none; padding: 12px 0; white-space: nowrap; text-decoration: none; font-weight: 600; color: var(--muted); } .tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--accent); }
+.admin section { margin-top: 40px; } .admin section > h2 { margin-bottom: 12px; } .admin h1 + section { margin-top: 20px; } .admin small { display: block; color: var(--muted); font-size: .9rem; } .admin .data { white-space: nowrap; } .admin .data td { vertical-align: middle; } .admin .data .row { flex-wrap: nowrap; gap: 8px; } .admin .price { width: 110px; }
+.filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; margin: 18px 0; } .filters label { flex: 1 1 180px; max-width: 380px; } .filters select { width: 100%; }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: .9rem; font-weight: 620; background: #e6ecef; color: #26404c; } .badge.review, .badge.running { background: #ffe9b8; color: #5b3608; } .badge.paid, .badge.done { background: #d8efdf; color: #14502c; } .badge.rejected, .badge.refunded { background: #f8dcd6; color: #7d2413; }
+.feed li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; padding: 11px 0; border-top: 1px solid var(--line); } .feed time { color: var(--muted); } .pages { align-items: center; margin-top: 18px; }
+.admin section > .scroll + .row, .admin section > p + .row { margin-top: 16px; } .admin .facts.big { margin-top: 40px; }

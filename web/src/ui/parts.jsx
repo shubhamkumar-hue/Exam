@@ -46,11 +46,11 @@ export function Header({ route }) {
     <Link class="logo" to={[]}><Mark /><span>{brand.name}</span></Link>
     <nav aria-label="Main">
       {me.user && <Link to={['today']} aria-current={on('today')}>Today</Link>}
-      <Link class={me.user ? '' : 'nav-exams'} to={['exams']} aria-current={on('exams')}>Exams</Link>
+      <Link class={me.user && !me.user.admin ? '' : 'nav-exams'} to={['exams']} aria-current={on('exams')}>Exams</Link>
       <Link class="nav-board" to={['five']} aria-current={on('five')}>5 AM test</Link>
       <Link class="nav-board" to={['leaders']} aria-current={on('leaders')}>Leaderboard</Link>
       {me.user && <Link class="nav-my" to={['my']} aria-current={on('my')}>My mocks</Link>}
-      {me.user?.admin && <Link to={['admin']} aria-current={on('admin')}>Sales</Link>}
+      {me.user?.admin && <Link to={['admin']} aria-current={on('admin')}>Admin</Link>}
       <Link class="cart-link" to={['cart']} aria-current={on('cart')} aria-label={`Cart, ${cart.length} ${cart.length === 1 ? 'mock' : 'mocks'}`}><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M3 4h2.4l2.3 11h10.2l2.1-8H6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><circle cx="9" cy="19.5" r="1.6" fill="currentColor" /><circle cx="16.5" cy="19.5" r="1.6" fill="currentColor" /></svg>{cart.length > 0 && <b>{cart.length}</b>}</Link>
       {me.user ? <Account key={route.join('/')} /> : <><Link to={['login']} aria-current={on('login')}>Sign in</Link><Link class="btn small" to={['signup']}>Sign up</Link></>}
     </nav></div></header>;

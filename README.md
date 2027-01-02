@@ -25,15 +25,15 @@ The mock papers are not in this repository, because they hold the answers. Keep 
 | `TRUST_PROXY=1` | Set when the site is behind nginx or a hosting proxy |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Opens real payments |
 | `RAZORPAY_WEBHOOK_SECRET` | Webhook at `/api/webhooks/razorpay`, events `order.paid` and `payment.captured`. Unlocks a mock even if the student closed the page after paying |
-| `UPI_ID`, `UPI_NAME` | Payment to your own UPI ID, with the amount in the QR code. You approve each payment on the Sales page |
+| `UPI_ID`, `UPI_NAME` | Payment to your own UPI ID, with the amount in the QR code. You approve each payment on the Admin page |
 | `UPI_QR_FILE` | Your own QR picture, used when `UPI_ID` is empty. Default `data/upi-qr.png` |
-| `ADMIN_MOBILES` | Comma-separated mobile numbers that can open the Sales page. The server makes these accounts when it starts and saves the first password in `admin-login.txt` beside the database. Nobody can register an admin number on the site |
+| `ADMIN_MOBILES` | Comma-separated mobile numbers that can open the Admin page. The server makes these accounts when it starts and saves the first password in `admin-login.txt` beside the database. Nobody can register an admin number on the site |
 
 `VITE_SUPPORT_EMAIL`, `VITE_LEGAL_NAME` and `VITE_ADDRESS` are read when the site is built. The name is in `web/src/brand.js`.
 
 ## Sign in with Google
 
-Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in with Google. The admin keeps signing in by mobile number and password at `/login/admin`.
+Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in with Google. The owner signs in with a Google account listed in `ADMIN_EMAILS` and opens `/admin`. An `ADMIN_MOBILES` account signs in by mobile number and password at `/login/owner`.
 
 1. Open https://console.cloud.google.com and make a project.
 2. Under **Google Auth Platform**, fill in the app name and a support email. Choose **External**, then publish the app.
@@ -94,7 +94,7 @@ Questions live in `CONTENT_DIR/own/*.mjs`, outside git. An exam with `"full_mock
 - `npm run build:demo` makes the open site in `docs/` for GitHub Pages: sign-in is a name kept in the browser, no payments. It holds the exam list and three free sets for every exam, and the names and prices of the paid mocks, never their questions. Set `VITE_SITE_URL` to the address of the real site and sign-in and its cart move there.
 - `npm run build:preview` makes a version that runs in one browser with no server. It needs a `content.json` beside it, and it does contain the answers, so never use it as the live site.
 
-A new or changed content file goes live within a few seconds. A paper that fails the checks stays off the site and is listed on the Sales page. Prices come from `price_inr` in `exams.json`.
+A new or changed content file goes live within a few seconds. A paper that fails the checks stays off the site and is listed on the Admin page. Prices come from `price_inr` in `exams.json`, unless the owner set another price on the Admin page.
 
 ## Rules worth knowing
 

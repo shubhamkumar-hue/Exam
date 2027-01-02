@@ -4,12 +4,13 @@ import '@fontsource-variable/anek-latin/standard.css';
 import '@fontsource-variable/anek-devanagari/wght.css';
 import './styles.css';
 import { api } from '#api';
-import { App, go, href, store, useRoute } from './lib.jsx';
+import { App, go, href, Link, store, useRoute } from './lib.jsx';
 import { Footer, Header, State } from './ui/parts.jsx';
 import { Shop } from './ui/shop.jsx';
 import { themeOf } from './themes.js';
 import { Home, Exams, Category, Exam } from './pages/store.jsx';
-import { Login, My, Mistakes, Help, Admin } from './pages/account.jsx';
+import { Login, My, Mistakes, Help } from './pages/account.jsx';
+import { Admin } from './pages/admin.jsx';
 import { Comeback, Five, Proof, Today } from './pages/today.jsx';
 import { Start } from './pages/start.jsx';
 import { special } from '../../shared/coach.js';
@@ -58,7 +59,7 @@ function Site() {
     const ready = !!me.user && (!!me.target || !!me.user.admin);
     return {
       cart, addToCart: (mocks) => setCart(unique([...me.cart, ...mocks.map((m) => m.id)])), dropFromCart: (m) => setCart(me.cart.filter((x) => x !== m.id)),
-      me, exams: c.exams, mocks: c.mocks, payments: c.payments, google: c.google, exam, mock, refresh,
+      me, exams: c.exams, mocks: c.mocks, payments: c.payments, google: c.google, paused: c.paused, support: c.support, reload: () => api.catalogue().then((c) => setCat({ data: c })), exam, mock, refresh,
       themeFor: (mockId) => themeOf(exam(mock(mockId)?.exam_id)?.category),
       owns: (m) => m.free || me.owned.includes(m.id),
       // Account and exam come first. What they wanted to buy waits in the cart.
@@ -82,11 +83,12 @@ function Site() {
   const first = me.user && !me.target && !me.user.admin && page !== 'help' && page !== 'result';
   return <App.Provider value={value}>
     {!bare && <Header route={route} />}
+    {!bare && cat.data?.notice && <p class="notice" role="status">{cat.data.notice}</p>}
     <State s={{ ...cat, retry: load }}>{() =>
       first || page === 'start' ? <Start /> : !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
       page === 'login' || page === 'signup' ? <Login key={page} isNew={page === 'signup'} back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={!api.plan ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
-      page === 'admin' && me.user?.admin ? <Admin /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
+      page === 'admin' && !me.user ? <main class="wrap pad narrow"><h1>Sign in to open this page</h1><Link class="btn" to={['login', ...route]}>Sign in</Link></main> : page === 'admin' && me.user.admin ? <Admin tab={route[1]} id={route[2]} /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
     </State>
     {!bare && !cat.loading && <Footer />}
     {shop && <Shop {...shop} set={setShop} />}

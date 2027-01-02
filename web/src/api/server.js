@@ -68,6 +68,13 @@ export const api = {
   mistakes: () => get('/api/mistakes'),
   report: (b) => post('/api/reports', b),
   admin: () => get('/api/admin'),
+  students: (q) => get(`/api/admin/students?${new URLSearchParams(q)}`),
+  student: (id) => get(`/api/admin/students/${encodeURIComponent(id)}`),
+  giveMock: (id, mock) => post(`/api/admin/students/${id}/mocks`, { mock }),
+  takeMock: (id, mock) => call('DELETE', `/api/admin/students/${id}/mocks/${encodeURIComponent(mock)}`),
+  payments: (q) => get(`/api/admin/payments?${new URLSearchParams(q)}`),
+  settings: () => get('/api/admin/settings'),
+  saveSettings: (b) => put('/api/admin/settings', b),
   closeReport: (id) => post(`/api/admin/reports/${id}/close`),
   resetPassword: (mobile) => post('/api/admin/reset-password', { mobile }),
 };

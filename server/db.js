@@ -65,6 +65,9 @@ const TABLES = `
     CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mock_id TEXT NOT NULL, question_id TEXT NOT NULL,
       reason TEXT NOT NULL, created INTEGER NOT NULL, closed INTEGER);
+    -- What the owner changed on the Admin page, and when each student last came.
+    CREATE TABLE IF NOT EXISTS site_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS seen (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL);
     -- On Vercel only: the private exam content and the settings, put there by scripts/publish.js.
     CREATE TABLE IF NOT EXISTS private_files (name TEXT NOT NULL, part INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (name, part));
 `;

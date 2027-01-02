@@ -35,7 +35,7 @@ function Pay({ mocks, close, next }) {
         if (ok?.upi) setUpi(ok);
         else if (ok) { await app.refresh(); next(); }
       } catch (e) { setErr(e.message); app.refresh().catch(() => {}); }
-    }}>Pay {rupees(amount)}</Busy> : <p class="error">Payments open soon.</p>}<button class="btn ghost" onClick={close}>Not now</button></div>
+    }}>Pay {rupees(amount)}</Busy> : <p class="error">{app.paused ? 'Payments are closed for a short time. Please try again later.' : 'Payments open soon.'}</p>}<button class="btn ghost" onClick={close}>Not now</button></div>
   </Dialog>;
 }
 
