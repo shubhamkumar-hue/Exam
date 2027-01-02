@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const PART = 400000, FOLDERS = ['own', 'patterns', 'mocks', 'mocks-original'];
+const PART = 400000, FOLDERS = ['own', 'patterns', 'mocks', 'mocks-original', 'past'];
 /** Vercel names the two values after the project's prefix, if it has one. */
 export const turso = (env = process.env) => { const find = (end) => env[end] || Object.entries(env).find(([k, v]) => k.endsWith(`_${end}`) && v)?.[1] || ''; return { url: find('TURSO_DATABASE_URL'), token: find('TURSO_AUTH_TOKEN') }; };
 

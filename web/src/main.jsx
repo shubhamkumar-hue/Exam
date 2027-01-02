@@ -12,6 +12,8 @@ import { Home, Exams, Category, Exam } from './pages/store.jsx';
 import { Login, My, Mistakes, Help } from './pages/account.jsx';
 import { Admin } from './pages/admin.jsx';
 import { Comeback, Five, Proof, Today } from './pages/today.jsx';
+import { Join, Road } from './pages/road.jsx';
+import { passOf, passTitle } from '../../shared/pass.js';
 import { Start } from './pages/start.jsx';
 import { special } from '../../shared/coach.js';
 import { Cart } from './pages/cart.jsx';
@@ -26,6 +28,8 @@ const unique = (a) => [...new Set(a)];
 async function loadMe() {
   const m = { ...guest, ...(await api.me()) }, here = store.get(CART) || [];
   if (!m.user) return { ...m, cart: here };
+  const ref = store.get('pb-ref');
+  if (ref && !api.preview) { store.del('pb-ref'); await api.claim(ref).catch(() => {}); }
   if (here.length) { m.cart = (await api.cart(unique([...m.cart, ...here]))).cart; store.del(CART); }
   return m;
 }
@@ -48,7 +52,8 @@ function Site() {
 
   const value = useMemo(() => {
     const c = cat.data || { exams: [], mocks: [] };
-    const exam = (id) => c.exams.find((e) => e.id === id), mock = (id) => c.mocks.find((m) => m.id === id) || special(id) || undefined;
+    const exam = (id) => c.exams.find((e) => e.id === id), mock = (id) => c.mocks.find((m) => m.id === id) || special(id) || passMock(id) || undefined;
+    function passMock(id) { const p = passOf(String(id)); return p ? { ...p, title: passTitle(p.kind), pass: true, price: c.passes?.find((x) => x.id === id)?.price ?? null } : null; }
     const setCart = async (ids) => {
       setMe((m) => ({ ...m, cart: ids }));
       if (!me.user) return store.set(CART, ids);
@@ -63,8 +68,10 @@ function Site() {
       themeFor: (mockId) => themeOf(exam(mock(mockId)?.exam_id)?.category),
       owns: (m) => m.free || me.owned.includes(m.id),
       // Account and exam come first. What they wanted to buy waits in the cart.
-      buy(mocks) { if (ready) return setShop({ step: 'pay', mocks }); setCart(unique([...me.cart, ...mocks.map((m) => m.id)])); go('signup', 'cart'); },
-      ready, sat: (id) => me.attempts.find((a) => a.mock_id === id && a.submitted),
+      passes: c.passes || [],
+      // A pass is bought by itself, from the exam's page.
+      buy(mocks) { if (!ready && mocks[0].pass) { store.set('pb-exam', mocks[0].exam_id); return go('signup', 'exam', mocks[0].exam_id); } if (ready) return setShop({ step: 'pay', mocks }); setCart(unique([...me.cart, ...mocks.map((m) => m.id)])); go('signup', 'cart'); },
+      ready, sat: (id) => me.attempts.find((a) => a.mock_id === id && a.submitted && a.first) || me.attempts.find((a) => a.mock_id === id && a.submitted),
       plan: (m) => setShop({ step: 'plan', mocks: [m] }),
       sit(mockId) {
         if (!api.preview) {
@@ -86,7 +93,7 @@ function Site() {
     {!bare && cat.data?.notice && <p class="notice" role="status">{cat.data.notice}</p>}
     <State s={{ ...cat, retry: load }}>{() =>
       first || page === 'start' ? <Start /> : !page ? <Home /> : page === 'exams' ? <Exams /> : page === 'c' ? <Category id={a} /> : page === 'exam' ? <Exam id={a} key={a} /> :
-      page === 'login' || page === 'signup' ? <Login key={page} isNew={page === 'signup'} back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={!api.plan ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> :
+      page === 'login' || page === 'signup' ? <Login key={page} isNew={page === 'signup'} back={route.slice(1)} /> : page === 'cart' ? <Cart /> : page === 'leaders' ? <Leaders /> : page === 'my' ? <My /> : page === 'mistakes' ? <Mistakes top={!api.plan ? null : <Comeback />} /> : page === 'today' ? <Today /> : page === 'five' ? <Five /> : page === 'proof' ? <Proof /> : page === 'road' ? <Road key={a} exam={a} /> : page === 'join' ? <Join code={a} /> :
       page === 'result' ? <Result id={a} key={a} /> : page === 'test' ? <Test mockId={a} key={a} /> : page === 'help' ? <Help page={a} /> :
       page === 'admin' && !me.user ? <main class="wrap pad narrow"><h1>Sign in to open this page</h1><Link class="btn" to={['login', ...route]}>Sign in</Link></main> : page === 'admin' && me.user.admin ? <Admin tab={route[1]} id={route[2]} /> : <main class="wrap pad narrow"><h1>Page not found</h1><p>The link may be old. Start again from the exam list.</p><button class="btn" onClick={() => go('exams')}>See all exams</button></main>}
     </State>

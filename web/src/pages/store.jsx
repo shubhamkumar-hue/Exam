@@ -1,9 +1,13 @@
 import { useState } from 'preact/hooks';
 import { api } from '#api';
 import { count, Link, rupees, shortTitle, useApp, useSit } from '../lib.jsx';
+import { daysTo } from '../../../shared/pass.js';
+import { Busy } from '../ui/parts.jsx';
 import { order, themeKey, themes, themeStyle } from '../themes.js';
 import { priceFor, BUNDLE_MIN, BUNDLE_OFF } from '../../../shared/engine.js';
 import { CutoffNote, GapBar } from './today.jsx';
+import { Countdown, FinalPlan, Passes, Topics } from './road.jsx';
+import { api as server } from '#api';
 import { Dawn, Student } from '../ui/dawn.jsx';
 
 const useCategories = () => {
@@ -12,7 +16,7 @@ const useCategories = () => {
 };
 const total = (e) => e.sections.reduce((n, s) => n + s.questions, 0);
 
-const nextFree = (app, id) => { const sets = app.mocks.filter((m) => m.exam_id === id && m.free); return sets.find((m) => !app.me.attempts.some((a) => a.mock_id === m.id && a.submitted)); };
+const nextFree = (app, id) => { const sets = app.mocks.filter((m) => m.exam_id === id && m.free && !m.past); return sets.find((m) => !app.me.attempts.some((a) => a.mock_id === m.id && a.submitted)); };
 
 export function Home() {
   const { exams } = useApp();
@@ -28,6 +32,10 @@ export function Home() {
       <Cards key={cat} exams={cats.filter((c) => !cat || c.key === cat).flatMap((c) => c.exams)} />
     </section>
 
+    <PassBand />
+
+    <Feedback />
+
     <Thirty />
 
     <Offers />
@@ -36,9 +44,22 @@ export function Home() {
       <ol class="made">
         <li><strong>Weightage decides the count</strong><p>Topics your exam asks more get more questions in your set. Free sets are short, so they leave out reading passages and most current affairs.</p></li>
         <li><strong>Past papers set the pattern</strong><p>We study which types of question came in each year. About 4 in 10 questions follow those types, with half of them from the latest paper. The numbers and facts are new, so you practise the method, not the answer.</p></li>
-        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. Each paper is taken once, like the real exam, and its answers stay open to you.</p></li></ol></div>
+        <li><strong>Our own questions fill the rest</strong><p>They follow the same topics and difficulty, with worked answers. Your first sitting counts, like the real exam, and its answers stay open to you.</p></li></ol></div>
       <Mix exams={exams} /></div></section>
   </main>;
+}
+
+/** What a student gets after the paper, free and paid. */
+const Feedback = () => <section class="soft"><div class="wrap band"><h2>The paper ends. Our work begins.</h2><p class="lead">After every mock you know what went wrong and what to do tomorrow. Every paper you take stays in your account.</p>
+  <div class="fbtiers"><div><h3>Free, after every paper</h3><ul class="ticks"><li>Marks, accuracy and time for each section</li><li>What you are good at, and what to fix first</li><li>What your guesses earned or cost</li><li>A worked answer for every question</li><li>Your mistakes come back until you get them right</li></ul></div>
+    <div class="deep-card"><h3>Deep report, with full mocks</h3><ul class="ticks"><li>The reason behind every lost mark</li><li>Marks that were within your reach, next to your cutoff</li><li>Minutes that brought nothing, and what they could have bought</li><li>How you held up from the first question to the last</li><li>A 7-day repair plan with a topic test for each step</li></ul></div></div></div></section>;
+
+/** The exam that is closest, and the passes. */
+function PassBand() {
+  const app = useApp(), near = app.exams.filter((e) => e.exam_on && daysTo(e.exam_on.date) >= 0).sort((a, b) => a.exam_on.date.localeCompare(b.exam_on.date))[0], low = app.passes.length && Math.min(...app.passes.map((p) => p.price));
+  return <>{near && <section class="wrap near"><Countdown exam={near} link={<Link class="btn" to={['exam', near.id]}>See the last-days plan</Link>} /></section>}
+    <section class="wrap band joinway"><div><h2>Mock se joining tak</h2><p>An exam is not won on exam day. We stay with you through the mocks, the real paper, the next stage, the documents and the wait, until you join.</p><div class="row"><Link class="btn" to={['road']}>See your road</Link>{low > 0 && <Link class="btn ghost" to={['exams']}>Exam passes from {rupees(low)}</Link>}</div></div>
+      <ol class="mini-road" aria-hidden="true">{['Mock', 'Exam', 'Answer key', 'Next stage', 'Documents', 'Joining'].map((x, i) => <li key={x}><i>{i + 1}</i>{x}</li>)}</ol></section></>;
 }
 
 /** What 30 days look like, with a made-up student to show the gap. */
@@ -70,6 +91,8 @@ function Offers() {
   const paid = app.mocks.filter(open);
   if (!paid.length) return null;
   const low = Math.min(...paid.map((m) => m.price));
+  // A pass is always the better buy for one exam, so packs are only for a site without passes.
+  if (app.passes.length) return <section class="offers" id="full"><div class="wrap band"><h2>Sit the full paper before the real one</h2><p class="lead">Same number of questions, same clock, same negative marking. One pass opens every full mock of your exam, from {rupees(Math.min(...app.passes.map((p) => p.price)))}. One mock alone costs from {rupees(low)}. Take the free Day 1 test first, then decide.</p><Link class="btn" to={['exams']}>Choose your exam</Link></div></section>;
   return <section class="offers" id="full"><div class="wrap band"><h2>Sit the full paper before the real one</h2>
     <p class="lead">Same number of questions, same clock, same negative marking. From {rupees(low)}. Take the free Day 1 test first, then decide.</p>
     {packs.length > 0 && <ul class="packs">{packs.map((c) => { const { full, amount } = priceFor(c.list.map((m) => m.price)), q = sum(c.list, (m) => m.questions); return <li key={c.key} style={themeStyle(c.key)}>
@@ -104,10 +127,10 @@ const Bars = ({ list, most }) => <div class="bars">{list.map((w) => <div key={w.
 
 function Cards({ exams }) {
   const app = useApp(), { mocks } = app, sit = useSit();
-  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.free), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
+  return <ul class="cards">{exams.map((e) => { const mine = mocks.filter((m) => m.exam_id === e.id), sets = mine.filter((m) => m.free && !m.past), pass = app.passes.find((p) => p.exam_id === e.id), free = nextFree(app, e.id), paid = mine.filter((m) => !m.free); return <li key={e.id} style={themeStyle(e.category)}>
     <Link to={['exam', e.id]}><h3>{e.name}</h3><p>{total(e)} questions, {e.duration_min} min, {e.total_marks} marks</p>{e.patterns > 0 && <p class="real">{e.patterns} question types from past papers</p>}</Link>
-    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{count(sets.length, 'free set')}</span></div>
-    <div class="card-buy">{paid.length ? <><span><b>{rupees(e.price_inr)}</b> {paid.length > 1 ? `each, ${paid.length} full mocks` : 'full mock'}</span>{paid.every((m) => app.owns(m)) ? <span class="pill good">Yours</span> : <AddButton small mocks={paid.filter((m) => !app.owns(m)).slice(0, 1)} />}</> : <span>Full mock coming soon</span>}</div></li>; })}</ul>;
+    <div>{free && <button class="btn small ghost" onClick={() => sit(free)}>Start free set</button>}<span>{count(sets.length, 'free set')}{mine.some((m) => m.past) ? `, ${count(mine.filter((m) => m.past).length, 'real past paper')}` : ''}</span></div>
+    <div class="card-buy">{pass && !paid.every((m) => app.owns(m)) ? <><span><b>{rupees(pass.price)}</b> all {pass.mocks} full mocks</span><Link class="btn small" to={['exam', e.id]}>See the pass</Link></> : paid.length ? <><span><b>{rupees(e.price_inr)}</b> {paid.length > 1 ? `each, ${paid.length} full mocks` : 'full mock'}</span>{paid.every((m) => app.owns(m)) ? <span class="pill good">Yours</span> : <AddButton small mocks={paid.filter((m) => !app.owns(m)).slice(0, 1)} />}</> : <span>Full mock coming soon</span>}</div></li>; })}</ul>;
 }
 
 export function Exams() { return <main class="wrap pad"><h1>All exams</h1>{useCategories().map((c) => <section key={c.key} class="group-of"><h2><Link to={['c', c.key]}>{c.name}</Link></h2><Cards exams={c.exams} /></section>)}</main>; }
@@ -121,19 +144,23 @@ export function Exam({ id }) {
   const app = useApp();
   const e = app.exam(id);
   if (!e) return <main class="wrap pad narrow"><h1>Exam not found</h1><p>Pick one from the full list.</p><Link class="btn" to={['exams']}>See all exams</Link></main>;
-  const key = themeKey(e.category), mocks = app.mocks.filter((m) => m.exam_id === id), paid = mocks.filter((m) => !m.free);
-  const left = paid.filter((m) => !app.owns(m) && m.price > 0), deal = left.length >= BUNDLE_MIN ? priceFor(left.map((m) => m.price)) : null;
+  const key = themeKey(e.category), mocks = app.mocks.filter((m) => m.exam_id === id && !m.past), past = app.mocks.filter((m) => m.exam_id === id && m.past).sort((a, b) => b.past - a.past), paid = mocks.filter((m) => !m.free);
+  const left = paid.filter((m) => !app.owns(m) && m.price > 0), hasPass = app.passes.some((p) => p.exam_id === id), deal = !hasPass && left.length >= BUNDLE_MIN ? priceFor(left.map((m) => m.price)) : null;
   const locked = e.section_mode === 'locked', n2 = (x) => Math.round(x * 100) / 100;
   const checked = e.sources?.map((s) => s.checked).filter(Boolean).sort().pop();
   return <main style={themeStyle(e.category)}>
     <section class="exam-top"><div class="wrap"><Link class="up" to={['c', key]}>{themes[key].name}</Link><h1>{e.name}</h1>
       <dl><div><dt>Questions</dt><dd>{total(e)}</dd></div><div><dt>Minutes</dt><dd>{e.duration_min}</dd></div><div><dt>Marks</dt><dd>{e.total_marks}</dd></div>{e.candidates && <div><dt>Candidates</dt><dd class="words">{e.candidates}</dd></div>}</dl></div></section>
 
+    <div class="wrap band exam-first"><Countdown exam={e} /><Passes exam={e} /><FinalPlan exam={e} /></div>
+    {past.length > 0 && <section class="soft"><div class="wrap band"><h2>Would you have cleared it?</h2><p class="lead">Sit the real paper of a past year. Then see if your marks would have crossed that year's cutoff. Free, with official answers.</p><ul class="mocks">{past.map((m) => <MockRow key={m.id} m={m} />)}</ul></div></section>}
+    <Topics exam={e} />
+
     <div class="wrap band exam-main"><section id="mocks"><h2>Question sets</h2>
       <ul class="mocks">{[...mocks].sort((a, b) => b.free - a.free).map((m) => <MockRow key={m.id} m={m} />)}</ul>
       {!paid.length && <p class="muted">The full mock for this exam is coming soon. The free sets are ready now.</p>}
       {deal && <div class="deal"><div><strong>All {left.length} mocks for {rupees(deal.amount)}</strong><span><s>{rupees(deal.full)}</s> You save {rupees(deal.full - deal.amount)}</span></div><AddButton mocks={left}>Add all {left.length}</AddButton></div>}
-      {paid.length > 0 && !deal && left.length > 0 && <p class="muted">Any {BUNDLE_MIN} full mocks in one cart, from any exams, cost {off} less.</p>}
+      {paid.length > 0 && !deal && !hasPass && left.length > 0 && <p class="muted">Any {BUNDLE_MIN} full mocks in one cart, from any exams, cost {off} less.</p>}
       <MixBar e={e} mix={mocks.find((m) => m.free)?.mix} />
     </section>
     <section class="pattern"><h2>Paper pattern</h2><table class="data"><thead><tr><th>Section</th><th>Questions</th><th>Marks each</th><th>Wrong</th></tr></thead><tbody>{e.sections.map((s) => <tr key={s.id}><td>{s.name}{locked && s.duration_min ? <small>{s.duration_min} min</small> : null}</td><td>{s.questions}</td><td>{n2(s.marks_per_q)}</td><td>{s.negative ? `−${n2(s.negative)}` : '0'}</td></tr>)}</tbody></table>
@@ -148,12 +175,12 @@ export function Exam({ id }) {
 }
 
 function MockRow({ m }) {
-  const app = useApp(), sit = useSit(), mine = app.owns(m), done = app.me.attempts.filter((a) => a.mock_id === m.id && a.submitted);
+  const app = useApp(), [err, setErr] = useState(''), sit = useSit(), mine = app.owns(m), done = [app.sat(m.id)].filter(Boolean);
   const wait = app.me.checking?.some((o) => o.mocks.includes(m.id));
   return <li><div><strong>{shortTitle(app.exam(m.exam_id), m)}</strong>{done[0] && <span class="pill good">Taken: {done[0].score} of {done[0].max}</span>}
     <span>{count(m.questions, 'question')}, {m.duration_min} minutes{m.personal ? '. A new paper for every student' : m.languages.includes('hi') ? ', English and Hindi' : ', English'}{m.leaves_out ? `. Leaves out ${m.leaves_out}` : ''}</span></div>
     <b>{mine && !m.free ? 'Yours' : rupees(m.price ?? 0)}{!mine && <small>{perQuestion(m.price, m.questions)}</small>}</b>
-    <div class="row">{mine ? <>{done.length ? <Link class="btn ghost" to={['result', done[0].id]}>See result</Link> : <><button class="btn" onClick={() => sit(m)}>Start</button>{app.ready && <button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button>}</>}</> : wait ? <span class="pill">Payment being checked</span> : <><AddButton mocks={[m]} />{app.payments && <button class="btn ghost" onClick={() => app.buy([m])}>Buy now</button>}</>}</div></li>;
+    <div class="row">{mine ? <>{done.length ? <><Link class="btn ghost" to={['result', done[0].id]}>See result</Link>{!server.preview && <button class="btn ghost" onClick={() => sit(m)}>Practise again</button>}</> : <><button class="btn" onClick={() => sit(m)}>Start</button>{app.ready && <button class="btn ghost" onClick={() => app.plan(m)}>Schedule</button>}</>}</> : wait ? <span class="pill">Payment being checked</span> : app.me.credits > 0 ? <Busy class="btn" run={async () => { setErr(''); try { await server.useCredit(m.id); await app.refresh(); } catch (e) { setErr(e.message); } }}>Use my free mock</Busy> : <><AddButton small mocks={[m]} />{app.payments && <button class="btn ghost" onClick={() => app.buy([m])}>Buy now</button>}</>}{err && <p class="error" role="alert">{err}</p>}</div></li>;
 }
 
 /** What a set is made of: past types by year, then our own. */

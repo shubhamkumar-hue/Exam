@@ -382,3 +382,43 @@ test('the owner sees every student, gives a mock, refunds and changes prices', a
   await set({ paused: true }); assert.equal((await other('POST', '/api/orders', { mocks: ['paid-01'] })).status, 503); assert.equal((await c('GET', '/api/catalogue')).body.payments, null);
   await set({ paused: false, prices: { [exam]: 20 } }); assert.equal((await other('POST', '/api/orders', { mocks: ['paid-01'] })).body.amount, 2000);
 });
+
+test('passes, practice rounds, the deep report, past papers, invites, the road and the reason', async (t) => {
+  const from = fs.mkdtempSync(path.join(os.tmpdir(), 'content-')); fs.cpSync(dir, from, { recursive: true }); fs.mkdirSync(path.join(from, 'past'));
+  const ex = JSON.parse(fs.readFileSync(path.join(from, 'exams.json'))), E = ex.exams[0].id; Object.assign(ex.exams[0], { full_mocks: 5, pass_price: 60 }); fs.writeFileSync(path.join(from, 'exams.json'), JSON.stringify(ex));
+  fs.writeFileSync(path.join(from, 'past/p.json'), JSON.stringify({ ...free, id: 'past-x-2024', free: true, past: { year: 2024, name: 'Old exam', of: 150, cutoffs: { UR: 91 }, source: 'https://example.com', paper: 'https://example.com' } }));
+  const s = await site('test', from); t.after(s.close);
+  const c = s.client(), d = s.client(); await join(c);
+  const cat = (await c('GET', '/api/catalogue')).body, pass = cat.passes.find((p) => p.id === `pass-exam-${E}`); assert.ok(pass, 'the pass is on sale'); assert.equal(pass.price, 60);
+  const sit = async (who, mock, answers, again) => { const a = (await who('POST', '/api/attempts', { mock, again })).body; assert.ok(a.id, JSON.stringify(a)); const given = answers ?? Object.fromEntries(a.paper.sections.flatMap((x) => x.questions).map((q) => [q.id, q.type === 'numeric' ? '1' : 0])); await who('POST', `/api/attempts/${a.id}/submit`, { answers: given, visited: Object.keys(given) }); return (await who('GET', `/api/attempts/${a.id}/result`)).body; };
+
+  // A free paper: full feedback and every answer, and only numbers from the deep report.
+  const past = await sit(c, 'past-x-2024'); assert.equal(past.past.year, 2024); assert.ok(past.feedback.head); assert.equal(Object.keys(past.solutions).length, past.marks.questions.length);
+  assert.equal(past.deep, null); assert.deepEqual(Object.keys(past.deepOffer).sort(), ['aim', 'could', 'questions', 'quick']);
+
+  assert.equal((await c('POST', '/api/attempts', { mock: 'paid-01' })).status, 403);
+  const o = (await c('POST', '/api/orders', { mocks: [pass.id] })).body; assert.equal(o.amount, 6000);
+  assert.equal((await c('POST', `/api/orders/${o.id}/confirm`)).status, 200);
+  const me = (await c('GET', '/api/me')).body; assert.ok(me.owned.includes('paid-01')); assert.equal(me.passes.length, 1);
+
+  const r = await sit(c, 'paid-01', undefined); assert.equal(r.deepOffer, null);
+  const lost = r.deep.causes.reduce((a, x) => a + x.marks, 0); assert.ok(Math.abs(lost - (r.marks.max - r.marks.score)) < 0.01, 'the causes add up to every lost mark');
+  assert.ok(r.deep.plan.length && r.deep.plan.length <= 7); assert.ok((await c('GET', `/api/attempts/${past.attempt.id}/result`)).body.deep, 'a pass opens the report on a paper taken before it');
+
+  // Practice: same paper again, nothing else changes.
+  const before = s.db.get('SELECT COUNT(*) n FROM results').n, p2 = await sit(c, 'paid-01', { 'sb1-1': 1 }, true); assert.equal(p2.attempt.first, false); assert.equal(s.db.get('SELECT COUNT(*) n FROM results').n, before);
+
+  // The pass ends: papers already taken stay open with their report, new ones close.
+  s.db.run('UPDATE passes SET until = ?', Date.now() - 1); const old = (await c('GET', `/api/attempts/${r.attempt.id}/result`)).body; assert.ok(old.deep); assert.ok(old.solutions);
+  assert.equal((await c('GET', '/api/me')).body.passes.length, 0);
+
+  // Invite: both get one mock, once the friend has really sat the Day 1 test.
+  const code = (await c('GET', '/api/invite')).body.code; await c('POST', '/api/invite', { code }); assert.equal((await c('GET', '/api/invite')).body.joined, 0, 'nobody invites themselves');
+  await join(d, '9876543212'); await d('POST', '/api/invite', { code }); assert.equal((await c('GET', '/api/invite')).body.joined, 1); assert.equal((await d('GET', '/api/me')).body.credits, 0);
+  await d('POST', '/api/journey', { exam: E }); await sit(d, `check-1-${E}`); assert.equal((await d('GET', '/api/me')).body.credits, 1); assert.equal((await c('GET', '/api/me')).body.credits, 1);
+  assert.equal((await d('POST', '/api/credits', { mock: 'paid-01' })).status, 200); assert.deepEqual((await d('GET', '/api/me')).body.owned, ['paid-01']); assert.equal((await d('POST', '/api/credits', { mock: 'paid-01' })).status, 409);
+
+  assert.equal((await d('PUT', `/api/road/${E}`, { stage: 'nope' })).status, 400); assert.equal((await d('PUT', `/api/road/${E}`, { stage: 'papers', done: ['papers-0', 'junk'] })).status, 200);
+  const place = (await d('GET', `/api/road/${E}`)).body; assert.equal(place.stage, 'papers'); assert.deepEqual(place.done, ['papers-0']); assert.equal((await c('GET', `/api/road/${E}`)).body.stage, 'prepare');
+  await d('PUT', '/api/reason', { text: '  For my mother ' }); assert.equal((await d('GET', '/api/me')).body.reason, 'For my mother'); assert.ok(!(await c('GET', '/api/me')).body.reason);
+});

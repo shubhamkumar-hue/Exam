@@ -2,23 +2,25 @@
 import crypto from 'node:crypto';
 import { allQuestions, isCorrect, withExamRules } from '../shared/engine.js';
 import { checkSize, dailyId, dailySize, dailyTimes, DRILL_SIZE, FIVE, gapTo, nextReturn, PLAN_DAYS, proofOf, RETURNS, special } from '../shared/coach.js';
+import { DRILLS, topicsOf } from '../shared/pass.js';
 import { istDay, streak } from '../shared/progress.js';
 import { makeOwn } from './questions/bank.js';
 import { asked, buildSet, keyFor, SHARED_BY, tally } from './questions/index.js';
 import { make as fromPattern } from './questions/kit.js';
 import { rng } from './questions/util.js';
 
-const DAY = 86400000, REVIEW_PAGE = 10, DRILLS_A_DAY = 1;
+const DAY = 86400000, REVIEW_PAGE = 10;
 
-export function coach({ db, content, Oops, resultsOf }) {
+export function coach({ db, content, Oops, resultsOf, hasPass = () => false }) {
   const uses = () => new Map(db.all("SELECT item, n FROM bank_uses WHERE n > 1 OR item NOT LIKE 'q:%'").map((x) => [x.item, x.n]));
   const count = (set, n) => { for (const item of tally(set)) db.run('INSERT INTO bank_uses VALUES (?,?) ON CONFLICT (item) DO UPDATE SET n = n + excluded.n', item, n); };
   const source = (examId) => ({ patterns: content.patterns(examId), bank: content.bank(examId) });
   /** Everything one student has had: their own papers, 5 AM tests they sat, and mistakes that came back. */
-  const hadBy = (userId) => [
-    ...db.all('SELECT body FROM papers WHERE user_id = ?', userId).flatMap((p) => asked(JSON.parse(p.body))),
+  const hadBy = (userId, only = '%') => [
+    ...db.all('SELECT body FROM papers WHERE user_id = ? AND mock_id LIKE ?', userId, only).flatMap((p) => asked(JSON.parse(p.body))),
+    ...(only !== '%' ? [] : [
     ...db.all("SELECT d.body FROM daily d WHERE d.id IN (SELECT mock_id FROM attempts WHERE user_id = ? AND mock_id LIKE 'daily-%')", userId).flatMap((p) => asked(JSON.parse(p.body))),
-    ...db.all('SELECT seen FROM reviews WHERE user_id = ?', userId).flatMap((x) => JSON.parse(x.seen)),
+    ...db.all('SELECT seen FROM reviews WHERE user_id = ?', userId).flatMap((x) => JSON.parse(x.seen))]),
   ];
 
   /** The 5 AM paper of one exam. It is written once, from questions nobody has had where the bank still has such, and then stays out of other papers. */
@@ -54,14 +56,14 @@ export function coach({ db, content, Oops, resultsOf }) {
 
   /** Ten questions on one topic of the student's exam. */
   function drill(userId, exam, topic) {
-    const w = (exam.weightage || []).find((x) => x.topic === topic), sec = w && exam.sections.find((s) => s.id === w.section);
+    const on = topicsOf(exam).find((x) => x.topic === topic), w = (exam.weightage || []).find((x) => x.topic === topic), sec = on && exam.sections.find((s) => s.id === on.section), limit = DRILLS[hasPass(userId, exam.id) ? 'pass' : 'free'];
     if (!sec) throw new Oops(404, 'This topic is not in the exam.');
     const like = `drill-%-${exam.id}`, open = db.get('SELECT p.mock_id FROM papers p LEFT JOIN attempts a ON a.user_id = p.user_id AND a.mock_id = p.mock_id AND a.submitted IS NOT NULL WHERE p.user_id = ? AND p.mock_id LIKE ? AND a.id IS NULL AND p.body LIKE ?', userId, like, `%"title":${JSON.stringify(`Practice: ${topic}`)}%`);
     if (open) return open.mock_id;
     const today = db.get("SELECT COUNT(*) n FROM papers WHERE user_id = ? AND mock_id LIKE 'drill-%' AND created >= ?", userId, dailyTimes(dailyId(istDay(Date.now()), 'x')).opens - 5 * 3600000).n;
-    if (today >= DRILLS_A_DAY) throw new Oops(429, 'You have had today\'s topic practice. The next one opens tomorrow.');
+    if (today >= limit) throw new Oops(429, limit > 1 ? `You have had today's ${limit} topic tests. New ones open tomorrow.` : 'You have had today\'s free topic test. The next one opens tomorrow. With a pass you get 5 a day.');
     const id = `drill-${db.get("SELECT COUNT(*) n FROM papers WHERE user_id = ? AND mock_id LIKE 'drill-%'", userId).n + 1}-${exam.id}`, src = source(exam.id);
-    const set = buildSet({ ...exam, section_mode: 'free', sections: [sec], weightage: [w] }, crypto.randomUUID(), { bank: src.bank, patterns: src.patterns.filter((p) => p.section === sec.id && p.area === topic), uses: uses(), avoid: hadBy(userId), size: DRILL_SIZE, id, title: `Practice: ${topic}`, home: false });
+    const set = buildSet({ ...exam, section_mode: 'free', sections: [sec], weightage: w ? [w] : [] }, crypto.randomUUID(), { bank: src.bank, patterns: src.patterns.filter((p) => p.section === sec.id && (!w || p.area === topic)), uses: uses(), avoid: hadBy(userId), size: DRILL_SIZE, id, title: `Practice: ${topic}`, home: false });
     if (allQuestions(set).length < 5) throw new Oops(409, 'We have no more new questions on this topic for you yet.');
     keep(userId, set);
     return id;

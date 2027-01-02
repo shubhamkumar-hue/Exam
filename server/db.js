@@ -68,6 +68,16 @@ const TABLES = `
     -- What the owner changed on the Admin page, and when each student last came.
     CREATE TABLE IF NOT EXISTS site_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS seen (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL);
+    -- A pass opens every full mock of an exam until a date. A credit is one free mock, earned by an invite.
+    CREATE TABLE IF NOT EXISTS passes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), exam_id TEXT NOT NULL, kind TEXT NOT NULL, order_id TEXT, created INTEGER NOT NULL, until INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS passes_user ON passes(user_id, until);
+    CREATE TABLE IF NOT EXISTS invites (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE);
+    CREATE TABLE IF NOT EXISTS referrals (friend_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER NOT NULL, done INTEGER);
+    CREATE INDEX IF NOT EXISTS referrals_by ON referrals(by_id);
+    CREATE TABLE IF NOT EXISTS credits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, friend_id INTEGER, created INTEGER NOT NULL, used TEXT);
+    -- Where a student is between the first mock and joining, and what they ticked. And why they are doing it, in their own words.
+    CREATE TABLE IF NOT EXISTS roads (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, exam_id TEXT NOT NULL, stage TEXT NOT NULL, done TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, exam_id));
+    CREATE TABLE IF NOT EXISTS reasons (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL);
     -- On Vercel only: the private exam content and the settings, put there by scripts/publish.js.
     CREATE TABLE IF NOT EXISTS private_files (name TEXT NOT NULL, part INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (name, part));
 `;

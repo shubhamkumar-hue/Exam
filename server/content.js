@@ -35,6 +35,8 @@ export function contentStore(dir) {
     const list = [path.join(dir, 'exams.json')];
     const md = path.join(dir, 'mocks');
     if (fs.existsSync(md)) for (const f of fs.readdirSync(md).sort()) if (f.endsWith('.json')) list.push(path.join(md, f));
+    const old = path.join(dir, 'past');
+    if (fs.existsSync(old)) for (const f of fs.readdirSync(old).sort()) if (f.endsWith('.json')) list.push(path.join(old, f));
     return list.filter((f) => fs.existsSync(f));
   };
 
@@ -102,7 +104,7 @@ export function catalogue(store) {
     exams: store.exams().map((e) => { const seen = store.patterns(e.id); return { ...e, patterns: seen.length, pattern_years: [...new Set(seen.map((p) => p.year))].sort((a, b) => b - a) }; }),
     mocks: free.concat(store.mocks()).map((m) => ({
       id: m.id, exam_id: m.exam_id, title: m.title, languages: m.languages, duration_min: m.duration_min,
-      free: !!m.free, sample: !!m.sample, personal: !!m.personal, leaves_out: m.leaves_out || undefined, mix: m.sections.length ? mixOf(m) : undefined,
+      free: !!m.free, past: m.past?.year, cutoffs: m.past?.cutoffs, sample: !!m.sample, personal: !!m.personal, leaves_out: m.leaves_out || undefined, mix: m.sections.length ? mixOf(m) : undefined,
       questions: (m.sections.length ? m : store.exam(m.exam_id)).sections.reduce((n, s) => n + (s.questions.length ?? s.questions), 0),
       marks: m.sections.length ? m.sections.reduce((n, s) => n + s.questions.reduce((a, q) => a + q.marks, 0), 0) : store.exam(m.exam_id).total_marks,
       price: m.free ? 0 : store.exam(m.exam_id)?.price_inr ?? null,

@@ -66,14 +66,14 @@ function Account() {
   }, []);
   return <details class="who" ref={box}><summary aria-label="Your account">{(me.user.name || '?').trim().charAt(0).toUpperCase()}</summary><div>
     <p><strong>{me.user.name}</strong>{me.user.email && <span>{me.user.email}</span>}</p>
-    <Link to={['my']}>My mocks</Link><Link to={['mistakes']}>Mistakes</Link><Link to={['leaders']}>Leaderboard</Link><button type="button" onClick={signOut}>Log out</button></div></details>;
+    <Link to={['my']}>My mocks</Link>{!api.preview && <Link to={['road']}>Mock se joining tak</Link>}<Link to={['mistakes']}>Mistakes</Link><Link to={['leaders']}>Leaderboard</Link><button type="button" onClick={signOut}>Log out</button></div></details>;
 }
 
 export function Footer() {
   const { signOut, me } = useApp();
   return <footer><div class="wrap">
     <div><strong class="logo-text">{brand.name}</strong><p>{brand.line}.</p></div>
-    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['five']}>5 AM test</Link><Link to={['leaders']}>Leaderboard</Link>{me.user && <Link to={['mistakes']}>Mistakes</Link>}<Link to={['proof']}>Does it work?</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user ? <button class="link" onClick={signOut}>Log out</button> : <><Link to={['login']}>Sign in</Link><Link to={['signup']}>Sign up</Link></>}</nav>
+    <nav aria-label="Footer"><Link to={['exams']}>All exams</Link><Link to={['five']}>5 AM test</Link><Link to={['leaders']}>Leaderboard</Link>{me.user && <Link to={['mistakes']}>Mistakes</Link>}{!api.preview && <Link to={['road']}>Mock se joining tak</Link>}<Link to={['proof']}>Does it work?</Link><Link to={['help', 'how']}>How it works</Link>{!api.open && <Link to={['help', 'refunds']}>Refunds</Link>}<Link to={['help', 'terms']}>Terms</Link><Link to={['help', 'privacy']}>Privacy</Link>{!api.open && <Link to={['help', 'contact']}>Contact</Link>}{me.user ? <button class="link" onClick={signOut}>Log out</button> : <><Link to={['login']}>Sign in</Link><Link to={['signup']}>Sign up</Link></>}</nav>
     <p class="fine">Independent practice papers. Not connected with IBPS, SBI, SSC, the Railways, the Armed Forces, any Public Service Commission, the Consortium of NLUs or the IIMs.{api.open ? ' Your answers and results stay in this browser.' : api.preview && ' This is a preview: no money is taken, and what you do stays in this browser.'}</p>
   </div></footer>;
 }

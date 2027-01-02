@@ -9,8 +9,11 @@ import { buildFull, buildSet, FREE_SETS } from './questions/index.js';
 import { checkPassword, cleanMobile, hashPassword, limiter, sessions } from './auth.js';
 import { adminRoutes, siteSettings } from './admin.js';
 import { coach } from './coach.js';
+import { road } from './road.js';
+import { passOf } from '../shared/pass.js';
 import { googleUser } from './google.js';
-import { dailyTimes, guessReport, special } from '../shared/coach.js';
+import { aimOf, dailyTimes, guessReport, special, total } from '../shared/coach.js';
+import { deepReport, peek } from '../shared/deep.js';
 import { BOARD, feedback, points, streak, summary } from '../shared/progress.js';
 import { checkoutSignatureOk, createRazorpayOrder, webhookSignatureOk } from './payments.js';
 
@@ -27,7 +30,7 @@ export function createApp({ db, content, config, provider }) {
   if (config.trustProxy) app.set('trust proxy', 1);
   const auth = sessions(db, { secure: config.production });
   const loginTries = limiter(10, 15 * MIN), ipTries = limiter(100, 15 * MIN), reportTries = limiter(30, 60 * MIN), utrTries = limiter(10, 60 * MIN);
-  const settings = siteSettings(db, content);
+  const settings = siteSettings(db, content), path_ = road({ db, content, settings, Oops });
   const id = () => crypto.randomBytes(12).toString('base64url');
 
   app.use((req, res, next) => {
@@ -66,7 +69,8 @@ export function createApp({ db, content, config, provider }) {
   const need = (req) => { if (!req.user) throw new Oops(401, 'Please log in first.'); return req.user; };
   const isAdmin = (u) => config.adminMobiles.includes(u.mobile) || !!(u.google && config.adminEmails?.includes(String(u.email).toLowerCase()));
   const needAdmin = (req) => { const u = need(req); if (!isAdmin(u)) throw new Oops(404, 'Not found.'); return u; };
-  const holds = (userId, mockId) => !!db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', userId, mockId);
+  /** Bought or given one by one, or open through a pass for its exam. */
+  const holds = (userId, mockId) => { if (db.get('SELECT 1 ok FROM entitlements WHERE user_id = ? AND mock_id = ?', userId, mockId)) return true; const m = content.mock(mockId); return !!m && !m.free && path_.has(userId, m.exam_id); };
   /** A paper by id. Free sets and full mocks are written once for each student, from questions that student has never had, and then kept. */
   function paperFor(userId, mockId, create = false) {
     const extra = special(mockId);
@@ -80,7 +84,10 @@ export function createApp({ db, content, config, provider }) {
     if (!freeExam && !holds(userId, mockId)) return listed;
     const exam = create && (!freeExam || (no >= 1 && no <= FREE_SETS)) && content.exam(examId);
     if (!exam) return null;
-    const set = (freeExam ? buildSet : buildFull)(exam, crypto.randomUUID(), { patterns: content.patterns(exam.id), bank: content.bank(exam.id), uses: daily.uses(), id: mockId, title: freeExam ? `Free set ${no}` : listed.title, avoid: daily.hadBy(userId) });
+    const opts = { patterns: content.patterns(exam.id), bank: content.bank(exam.id), uses: daily.uses(), id: mockId, title: freeExam ? `Free set ${no}` : listed.title }, write = (avoid) => (freeExam ? buildSet : buildFull)(exam, crypto.randomUUID(), { ...opts, avoid });
+    let set;
+    // Nothing this student has had. If daily practice used up too much, at least nothing from their other full mocks.
+    try { set = write(daily.hadBy(userId)); } catch (e) { if (freeExam) throw e; set = write(daily.hadBy(userId, `${exam.id}-__`)); }
     daily.keep(userId, set);
     return paperFor(userId, mockId);
   }
@@ -93,6 +100,7 @@ export function createApp({ db, content, config, provider }) {
       const now = Date.now();
       if (!db.run("UPDATE orders SET status = 'paid', payment = ?, paid = ? WHERE id = ? AND status NOT IN ('paid', 'refunded')", payment, now, order.id).changes) return;
       for (const m of JSON.parse(order.mocks)) {
+        if (passOf(m)) { path_.open(order.user_id, m, order.id, now); continue; }
         db.run('INSERT OR IGNORE INTO entitlements VALUES (?,?,?,?)', order.user_id, m, order.id, now);
         db.run('DELETE FROM carts WHERE user_id = ? AND mock_id = ?', order.user_id, m);
       }
@@ -106,7 +114,8 @@ export function createApp({ db, content, config, provider }) {
     const live = five ? a.started >= five.opens && a.started < five.closes : !mock.free;
     const saved = db.run('UPDATE attempts SET submitted = ?, score = ?, max = ?, ranked = ?, state = ? WHERE id = ? AND submitted IS NULL',
       submitted, r.score, r.max, a.first && live && now <= a.ends + RANK_GRACE ? 1 : 0, JSON.stringify(a.state), a.id);
-    if (saved.changes) daily.after(a.user_id, mock, r, keepResult(mock, r, { ...a, submitted }));
+    // A practice round teaches the student and changes nothing else: no rank, no estimate, no board.
+    if (saved.changes && a.first) { daily.after(a.user_id, mock, r, keepResult(mock, r, { ...a, submitted })); path_.after(a.user_id, mock, r); }
   }
   function keepResult(mock, marks, a) {
     const x = summary(mock, marks, a);
@@ -131,27 +140,29 @@ export function createApp({ db, content, config, provider }) {
   }
 
   const resultsOf = (userId) => db.all('SELECT r.*, a.mock_id FROM results r JOIN attempts a ON a.id = r.attempt_id WHERE r.user_id = ? ORDER BY r.submitted DESC LIMIT 200', userId).map((x) => ({ ...x, topics: JSON.parse(x.topics) }));
-  const daily = coach({ db, content, Oops, resultsOf });
+  const daily = coach({ db, content, Oops, resultsOf, hasPass: path_.has });
   // Papers marked before results were kept.
-  for (const row of db.all('SELECT a.* FROM attempts a LEFT JOIN results r ON r.attempt_id = a.id WHERE a.submitted IS NOT NULL AND r.attempt_id IS NULL LIMIT 5000')) {
+  for (const row of db.all('SELECT a.* FROM attempts a LEFT JOIN results r ON r.attempt_id = a.id WHERE a.submitted IS NOT NULL AND a.first = 1 AND r.attempt_id IS NULL LIMIT 5000')) {
     const m = paperFor(row.user_id, row.mock_id), a = parse(row);
     if (m?.sections.length) keepResult(m, mark(m, a.state.answers, a.state.times), a);
   }
 
   app.get('/api/catalogue', (req, res) => {
     const set = settings.all(), c = catalogue(content), price = Object.fromEntries(c.exams.map((e) => [e.id, settings.price(e.id, set)]));
-    res.json({ exams: c.exams.map((e) => ({ ...e, price_inr: price[e.id] })), mocks: c.mocks.map((m) => (m.free ? m : { ...m, price: price[m.exam_id] })), payments: set.paused ? null : provider, paused: !!set.paused, google: config.googleClientId || null, support: set.support || null, notice: set.notice || null });
+    res.json({ exams: c.exams.map((e) => ({ ...e, price_inr: price[e.id] })), mocks: c.mocks.map((m) => (m.free ? m : { ...m, price: price[m.exam_id] })), payments: set.paused ? null : provider, paused: !!set.paused, passes: path_.sale(set), google: config.googleClientId || null, support: set.support || null, notice: set.notice || null });
   });
 
   app.get('/api/me', (req, res) => {
     if (!req.user) return res.json({ user: null });
     const u = req.user;
     closeExpired(u.id);
+    const passes = path_.mine(u.id);
     // The last visit, for the Admin page. Once in ten minutes is enough.
     db.run('INSERT INTO seen VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET at = excluded.at WHERE at < excluded.at - 600000', u.id, Date.now());
     res.json({
       user: { name: u.name, email: u.email || null, mobile: cleanMobile(u.mobile), admin: isAdmin(u), hidden: !!db.get('SELECT hide FROM profiles WHERE user_id = ?', u.id)?.hide },
-      owned: db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id),
+      owned: [...new Set([...db.all('SELECT mock_id FROM entitlements WHERE user_id = ? ORDER BY created DESC', u.id).map((r) => r.mock_id), ...passes.flatMap((p) => path_.mocksOf(p.exam_id).map((m) => m.id))])],
+      passes, credits: path_.credits(u.id), reason: path_.reason(u.id),
       cart: db.all('SELECT mock_id FROM carts WHERE user_id = ? ORDER BY created, mock_id', u.id).map((r) => r.mock_id),
       schedules: Object.fromEntries(db.all('SELECT mock_id, at FROM schedules WHERE user_id = ?', u.id).map((r) => [r.mock_id, r.at])),
       attempts: db.all('SELECT id, mock_id, started, ends, submitted, score, max, first FROM attempts WHERE user_id = ? ORDER BY started DESC LIMIT 200', u.id),
@@ -224,6 +235,12 @@ export function createApp({ db, content, config, provider }) {
   app.post('/api/drill', (req, res) => { const u = need(req), exam = content.exam(String(req.body?.exam ?? '')); if (!exam) throw new Oops(404, 'Exam not found.'); res.json({ mock: daily.drill(u.id, exam, String(req.body?.topic ?? '')) }); });
   app.get('/api/reviews', (req, res) => { const u = need(req); res.json(daily.reviews(u.id, (m) => paperFor(u.id, m))); });
   app.post('/api/reviews/:id', (req, res) => { const u = need(req); res.json(daily.answerReview(u.id, Number(req.params.id), req.body?.answer)); });
+  app.get('/api/invite', (req, res) => res.json(path_.invite(need(req).id)));
+  app.post('/api/invite', (req, res) => { const u = need(req); res.json({ ok: path_.claim(u, req.body?.code) }); });
+  app.post('/api/credits', (req, res) => { const u = need(req); path_.useCredit(u.id, req.body?.mock); res.json({ ok: true }); });
+  app.get('/api/road/:exam', (req, res) => { const u = need(req); if (!content.exam(req.params.exam)) throw new Oops(404, 'Exam not found.'); res.json(path_.place(u.id, req.params.exam)); });
+  app.put('/api/road/:exam', (req, res) => { const u = need(req); res.json(path_.move(u.id, req.params.exam, req.body)); });
+  app.put('/api/reason', (req, res) => { const u = need(req); res.json({ reason: path_.setReason(u.id, req.body?.text) }); });
   app.get('/api/proof', (req, res) => res.json(daily.proofPage()));
 
   app.post('/api/register', async (req, res) => {
@@ -271,6 +288,9 @@ export function createApp({ db, content, config, provider }) {
     const set = settings.all();
     if (!provider || set.paused) throw new Oops(503, set.paused ? 'Payments are closed for a short time. Please try again later.' : 'Payments are not open yet.');
     const ids = [...new Set(Array.isArray(req.body?.mocks) ? req.body.mocks.map(String) : [])].slice(0, 100);
+    const pass = ids.map(passOf).find(Boolean);
+    if (pass && ids.length > 1) throw new Oops(400, 'Buy a pass by itself.');
+    if (pass) return buyPass(u, pass, set).then((x) => res.json(x));
     const wanted = ids.map((m) => needMock(m, u)).filter((m) => !owns(u, m));
     if (!wanted.length) throw new Oops(409, 'You already own this.');
     const checking = new Set(db.all("SELECT mocks FROM orders WHERE user_id = ? AND status = 'review'", u.id).flatMap((o) => JSON.parse(o.mocks)));
@@ -278,16 +298,26 @@ export function createApp({ db, content, config, provider }) {
     if (!mocks.length) throw new Oops(409, 'We are already checking your payment for this. Please do not pay again.');
     const prices = mocks.map((m) => settings.price(m.exam_id, set));
     if (prices.some((p) => !(p > 0))) throw new Oops(409, 'This mock has no price yet.');
-    const amount = priceFor(prices).amount * 100, orderId = id();
+    res.json(await placeOrder(u, mocks.map((m) => m.id), priceFor(prices).amount));
+  });
+  async function buyPass(u, pass, set) {
+    const offer = path_.onSale(pass.exam_id, set).find((p) => p.id === pass.id);
+    if (!offer) throw new Oops(409, 'This pass is not on sale now.');
+    if (path_.mine(u.id).some((p) => p.exam_id === pass.exam_id && (p.kind === pass.kind || p.kind === 'exam'))) throw new Oops(409, 'You already have a pass for this exam.');
+    if (db.all("SELECT mocks FROM orders WHERE user_id = ? AND status = 'review'", u.id).some((o) => JSON.parse(o.mocks).includes(pass.id))) throw new Oops(409, 'We are already checking your payment for this. Please do not pay again.');
+    return placeOrder(u, [pass.id], offer.price);
+  }
+  async function placeOrder(u, items, rupees) {
+    const amount = rupees * 100, orderId = id();
     let providerOrder = null;
     if (provider === 'razorpay') {
       try { providerOrder = await createRazorpayOrder(config.razorpay, { amount, receipt: orderId }); }
       catch (e) { console.error(e.message); throw new Oops(502, 'The payment service did not respond. No money was taken. Please try again.'); }
     }
     db.run('INSERT INTO orders (id, user_id, mocks, amount, provider, provider_order, created) VALUES (?,?,?,?,?,?,?)',
-      orderId, u.id, JSON.stringify(mocks.map((m) => m.id)), amount, provider, providerOrder, Date.now());
-    res.json({ id: orderId, amount, provider, providerOrder, key: provider === 'razorpay' ? config.razorpay.keyId : null });
-  });
+      orderId, u.id, JSON.stringify(items), amount, provider, providerOrder, Date.now());
+    return { id: orderId, amount, provider, providerOrder, key: provider === 'razorpay' ? config.razorpay.keyId : null };
+  }
 
   const upiLink = (o) => `upi://pay?${new URLSearchParams({ pa: config.upi.id, pn: config.upi.name, am: (o.amount / 100).toFixed(2), cu: 'INR', tn: `Order ${o.id.slice(0, 8)}` }).toString().replace(/\+/g, '%20')}`;
 
@@ -341,21 +371,22 @@ export function createApp({ db, content, config, provider }) {
 
   app.get('/api/papers/:mock/cover', (req, res) => {
     const u = need(req), mock = needMock(req.params.mock, u);
-    if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
+    if (!owns(u, mock) && !sat(u.id, mock.id)) throw new Oops(403, 'Buy this mock first.');
     const p = publicPaper(mock);
     const open = db.get('SELECT id FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NULL AND ends > ?', u.id, mock.id, Date.now());
     res.json({ ...p, resume: !!open, done: open ? null : sat(u.id, mock.id), sections: p.sections.map(({ questions, groups, ...s }) => ({ ...s, count: questions.length, marks: [...new Set(questions.map((q) => q.marks))], negative: [...new Set(questions.map((q) => q.negative))], numeric: questions.some((q) => q.type === 'numeric') })) });
   });
 
   app.post('/api/attempts', (req, res) => {
-    const u = need(req), mock = needMock(req.body?.mock, u);
-    if (!owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
-    const now = Date.now();
+    const u = need(req), mock = needMock(req.body?.mock, u), now = Date.now(), done = sat(u.id, mock.id);
     let a = db.get('SELECT * FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NULL', u.id, mock.id);
+    // A paper already opened or taken stays open to the student, even after a pass ends.
+    if (!a && !done && !owns(u, mock)) throw new Oops(403, 'Buy this mock first.');
     if (a && a.ends <= now) { finish(parse(a), mock, a.ends); a = null; }
     if (!a) {
-      if (sat(u.id, mock.id)) throw new Oops(409, 'You have already taken this paper. Each paper can be taken once. Your result and the answers are in My mocks.');
-      const first = 1;
+      // The first sitting is the real one. Later rounds are practice, and the 5 AM test has none.
+      const first = sat(u.id, mock.id) ? 0 : 1;
+      if (!first && (req.body?.again !== true || dailyTimes(mock.id))) throw new Oops(409, 'You have already taken this paper. It counts once. Your result and the answers are in My mocks.');
       a = { id: id(), started: now, ends: now + attemptLength(mock), state: '{}', first };
       db.run('INSERT INTO attempts (id, user_id, mock_id, started, ends, first) VALUES (?,?,?,?,?,?)', a.id, u.id, mock.id, a.started, a.ends, first);
       db.run('DELETE FROM schedules WHERE user_id = ? AND mock_id = ?', u.id, mock.id);
@@ -364,7 +395,7 @@ export function createApp({ db, content, config, provider }) {
   });
 
   /** Every paper is sat once. The result and the worked answers stay open. */
-  const sat = (userId, mockId) => db.get('SELECT id FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NOT NULL ORDER BY submitted LIMIT 1', userId, mockId)?.id || null;
+  const sat = (userId, mockId) => db.get('SELECT id FROM attempts WHERE user_id = ? AND mock_id = ? AND submitted IS NOT NULL ORDER BY first DESC, submitted LIMIT 1', userId, mockId)?.id || null;
 
   const myAttempt = (req) => {
     const u = need(req);
@@ -396,8 +427,14 @@ export function createApp({ db, content, config, provider }) {
     // Nobody sees answers while others may still be writing the 5 AM test.
     const five = dailyTimes(mock.id);
     if (five && Date.now() < five.ranks) return res.json({ waiting: five.ranks, now: Date.now(), exam_id: mock.exam_id, live: !!a.ranked });
-    const extra = { standing: five ? null : standing(a), board: five ? daily.boardFor(mock.id, a.user_id) : null }, before = resultsOf(a.user_id).filter((x) => x.exam_id === mock.exam_id && x.submitted < a.submitted && special(x.mock_id)?.kind !== 'drill');
+    const extra = { past: mock.past || null, standing: five ? null : standing(a), board: five ? daily.boardFor(mock.id, a.user_id) : null }, before = resultsOf(a.user_id).filter((x) => x.exam_id === mock.exam_id && x.submitted < a.submitted && special(x.mock_id)?.kind !== 'drill');
     const marks = mark(mock, a.state.answers, a.state.times);
+    // Always there, paid or free: marks, feedback and every worked answer. The deep report is the paid part.
+    const exam = content.exam(mock.exam_id), t = daily.targetOf(a.user_id), whole = marks.max === total(exam), paper = !special(mock.id) && !dailyTimes(mock.id);
+    const report = paper || special(mock.id)?.kind === 'check' ? deepReport({ mock, exam, marks, state: a.state, aim: whole && t?.exam_id === exam.id ? aimOf(exam, t) : null, before }) : null, full = report && path_.deep(a.user_id, mock, a.submitted);
+    extra.deep = full ? report : null;
+    // After a free paper, two true numbers from it. The questions behind them come with the full report.
+    extra.deepOffer = report && !full && content.mocks().some((m) => m.exam_id === exam.id && !m.free) ? peek(report) : null;
     res.json(buildResult(mock, a, { ...extra, guess: guessReport(mock, marks, a.state.sure), feedback: feedback({ marks, minutes: mock.duration_min, skip: mock.skip_option?.text.en, before }) }));
   });
 
@@ -431,7 +468,7 @@ export function createApp({ db, content, config, provider }) {
     res.json({ ok: true });
   });
 
-  adminRoutes(app, { db, content, provider, Oops, needAdmin, isAdmin, settle, paperFor, closeExpired, settings });
+  adminRoutes(app, { db, content, provider, Oops, needAdmin, isAdmin, settle, paperFor, closeExpired, settings, path: path_ });
   app.post('/api/admin/reset-password', async (req, res) => {
     needAdmin(req);
     const u = db.get('SELECT id FROM users WHERE mobile = ?', cleanMobile(req.body?.mobile) || '');

@@ -43,7 +43,7 @@ Off until `GOOGLE_CLIENT_ID` is set. Once it is set, every student must sign in 
 
 ## The way in
 
-Sign up with Google, choose the exam, take the Day 1 test, then follow the plan. Nobody gets past sign-up without an exam. Papers, payments and results belong to the Google account, so they are the same on every device. Every paper is taken once: after it is submitted, or its time ends, it cannot be opened again. The result and the answers stay open.
+Sign up with Google, choose the exam, take the Day 1 test, then follow the plan. Nobody gets past sign-up without an exam. Papers, payments and results belong to the Google account, so they are the same on every device. The first sitting of a paper is the one that counts. After it the student can practise the same paper again, which changes no rank, estimate or board. The 5 AM test has no practice round. The result and the answers stay open for good, paid or free.
 
 ## The full site on Vercel
 
@@ -67,6 +67,14 @@ The shared rules are in `shared/coach.js`, the server side in `server/coach.js`,
 - **30 days:** `/proof` shows the average change only after 30 students have finished both tests, whatever it is. Do not promise marks or selection anywhere on the site.
 
 On the fallback page in `docs` the plan runs in the student's browser, from `docs/plan/<exam>.json`. `npm run build:demo` writes these packs: 30 mornings of the 5 AM test for each exam (they start again after that), the day 1 and day 30 tests, topic practice and new versions for returning mistakes. Anyone can read these files, so they use only the public part of the bank and nothing from a paid mock. There is no all-India rank there, because that needs the server.
+
+## Passes, past papers, the Deep report and the road to joining
+
+- **Passes** (`shared/pass.js`, `server/road.js`): `pass_price` in `exams.json` puts a 6-month Exam Pass on sale for an exam with 5 or more full mocks. `final_price` with `exam_on: { date, what, time, source }` puts a Final Pass on sale until that day. The owner can change both prices on the Admin page.
+- **Past papers** are `CONTENT_DIR/past/*.json`: a free mock with `past: { year, name, of, cutoffs, source, paper }`. The result compares the student's marks with that year's cutoffs.
+- **Deep report** (`shared/deep.js`, `web/src/ui/deep.jsx`): every full mock has it, and a pass adds it to the other papers of its exam. Marks, feedback and answers stay free on every paper. After a free paper the server sends only the totals from the report (`peek`). They are always the student's own numbers, so never round them up.
+- **Invites**: both students get a credit for one full mock when the friend has answered at least 40% of the Day 1 test. Five friends at most.
+- **Road** (`shared/path.js`): the stages from first mock to joining for each exam. It is general advice, so check it against the newest official notice each year.
 
 ## Question bank and sharing
 

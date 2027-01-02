@@ -90,7 +90,8 @@ export function buildSet(exam, seed, { patterns = [], bank = [], uses = new Map(
     if (!parts.length) parts.push({ label: null, weight: 1, make: writes ? sections[s.id] || general : null });
     // A weightage that only says "passages" still leaves us our own kinds of question for the section.
     if (writes && sections[s.id] && !parts.some((p) => p.make)) for (const p of parts) p.make = sections[s.id];
-    if (state && (home[exam.id] || (exam.id === 'wbcs-pre' && bank.length))) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * 0.12, make: home[exam.id] });
+    // A full mock takes a smaller share, so that the home state lasts through every mock of the exam.
+    if (state && (home[exam.id] || (exam.id === 'wbcs-pre' && bank.length))) parts.push({ label: 'Home state', weight: parts.reduce((a, p) => a + p.weight, 0) * (free ? 0.12 : 0.08), make: home[exam.id] });
     split(counts[si], parts.map((p) => p.weight)).forEach((left, i) => { parts[i].left = left; });
     return { s, mine, parts, groups: [], got: [], left: () => parts.reduce((a, p) => a + p.left, 0) };
   });

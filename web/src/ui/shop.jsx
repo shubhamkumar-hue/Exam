@@ -21,19 +21,20 @@ function Pay({ mocks, close, next }) {
   const left = mocks.filter((m) => !app.owns(m));
   const { full, amount } = priceFor(left.map((m) => m.price));
   if (upi) return <Upi order={upi} close={close} />;
+  const pass = left[0]?.pass && left[0], exam = pass && app.exam(pass.exam_id);
   if (!left.length) return <Dialog title="You already own this" onClose={close}><button class="btn" onClick={next}>Choose a time</button></Dialog>;
-  return <Dialog key="pay" title={left.length > 1 ? `${left.length} full mocks` : 'Buy this mock'} onClose={close}>
+  return <Dialog key="pay" title={pass ? paperName(exam, pass) : left.length > 1 ? `${left.length} full mocks` : 'Buy this mock'} onClose={close}>
     <ul class="bill">{left.map((m) => <li key={m.id}><span>{paperName(app.exam(m.exam_id), m)}</span><span>{rupees(m.price)}</span></li>)}
       {amount < full && <li><span>Bundle saving</span><span>−{rupees(full - amount)}</span></li>}
       <li class="sum"><span>Total</span><span>{rupees(amount)}</span></li></ul>
-    <ul class="rules"><li>{left.length > 1 ? 'The papers open' : 'The paper opens'} in <strong>{app.me.user.email || 'this account'}</strong>, on any device where you sign in with it.</li><li>{left.length > 1 ? 'Each paper is' : 'It is'} taken once, like the real exam. After you submit, it cannot be taken again. Your result and every worked answer stay open.</li><li>One payment, no subscription.</li></ul>
+    <ul class="rules">{pass && <li>Every {exam.name} full mock and 5 topic tests a day, {pass.kind === 'final' ? `until the exam day, ${new Date(`${exam.exam_on.date}T12:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}` : 'for 6 months from the day your payment is approved'}. A mock you have opened by then stays open with its answers.</li>}<li>{pass ? 'The pass opens' : left.length > 1 ? 'The papers open' : 'The paper opens'} in <strong>{app.me.user.email || 'this account'}</strong>, on any device where you sign in with it.</li><li>A Deep report after {pass ? 'every' : left.length > 1 ? 'each' : 'the'} paper: why each mark was lost, and a 7-day repair plan. It stays in your account with the answers.</li><li>Your first sitting of a paper is the one that counts. After it you can practise it again, without a rank. The worked answers stay open.</li><li>One payment. It never renews by itself.</li></ul>
     {err && <p class="error" role="alert">{err}</p>}
     <div class="row">{app.payments ? <Busy class="btn" run={async () => {
       setErr('');
       try {
         const ok = await api.buy(left.map((m) => m.id), { user: app.me.user, title: left.length > 1 ? `${left.length} full mocks` : paperName(app.exam(left[0].exam_id), left[0]), color: BRAND_COLOR, brand: brand.name });
-        if (ok?.upi) setUpi(ok);
-        else if (ok) { await app.refresh(); next(); }
+        if (ok?.upi) setUpi({ ...ok, pass: !!pass });
+        else if (ok) { await app.refresh(); if (pass) { close(); go('exam', pass.exam_id); } else next(); }
       } catch (e) { setErr(e.message); app.refresh().catch(() => {}); }
     }}>Pay {rupees(amount)}</Busy> : <p class="error">{app.paused ? 'Payments are closed for a short time. Please try again later.' : 'Payments open soon.'}</p>}<button class="btn ghost" onClick={close}>Not now</button></div>
   </Dialog>;
@@ -43,7 +44,7 @@ function Pay({ mocks, close, next }) {
 function Upi({ order, close }) {
   const app = useApp();
   const [utr, setUtr] = useState(''), [err, setErr] = useState(''), [sent, setSent] = useState(false);
-  if (sent) return <Dialog key="sent" title="We have your payment details" onClose={close}><p>We match each payment with our bank account by hand. Your mock then opens in My mocks{app.me.user.email ? <>, in the account <strong>{app.me.user.email}</strong></> : ''}.</p><p>Reference number: <strong>{utr}</strong></p><div class="row"><button class="btn" onClick={() => { close(); go('my'); }}>Go to My mocks</button></div></Dialog>;
+  if (sent) return <Dialog key="sent" title="We have your payment details" onClose={close}><p>We match each payment with our bank account by hand. Your {order.pass ? 'pass' : 'mock'} then opens in My mocks{app.me.user.email ? <>, in the account <strong>{app.me.user.email}</strong></> : ''}.</p><p>Reference number: <strong>{utr}</strong></p><div class="row"><button class="btn" onClick={() => { close(); go('my'); }}>Go to My mocks</button></div></Dialog>;
   return <Dialog key="upi" title="Pay by UPI" onClose={close}><div class="upi"><b>{rupees(order.amount / 100)}</b><img src={order.upi.qr} alt={`QR code to pay ${order.upi.name}`} /><p>Scan with any UPI app{order.upi.id ? <> or pay to <strong>{order.upi.id}</strong></> : ''}. Pay exactly {rupees(order.amount / 100)}.</p>{order.upi.link && <a class="btn ghost" href={order.upi.link}>Open my UPI app</a>}</div>
     <label>After paying, enter the 12-digit UPI reference number (UTR)<input id="utr" inputmode="numeric" autocomplete="off" maxLength="16" value={utr} onInput={(e) => setUtr(e.currentTarget.value)} /></label>
     {err && <p class="error" role="alert">{err}</p>}
